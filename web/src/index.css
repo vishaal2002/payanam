@@ -1,0 +1,332 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/mona-sans/wdth.css';
+@import '@fontsource-variable/mona-sans/wdth-italic.css';
+@import '@fontsource-variable/geist';
+@import '@fontsource-variable/geist-mono';
+@import '@fontsource-variable/noto-sans-tamil';
+@import 'leaflet/dist/leaflet.css';
+
+:root {
+  color-scheme: light;
+  --bg: #eeece6;
+  --panel: #f9f8f5;
+  --raised: #ffffff;
+  --ink: #16181a;
+  --ink-2: #4a4e52;
+  --ink-3: #7c8085;
+  --line: #dcd8cf;
+  --line-2: #e8e5de;
+  --brand: #1f4fd1;
+  --brand-ink: #ffffff;
+  --focus: #1f4fd1;
+  --shadow: 32 28 18;
+  --milestone: #f2b705;
+  --milestone-sh: #2f8a3e;
+  --glass: color-mix(in srgb, var(--panel) 80%, transparent);
+  --glass-edge: rgb(255 255 255 / 0.7);
+
+  --risk-0: #2f9a72;
+  --risk-1: #d39b12;
+  --risk-2: #e2642a;
+  --risk-3: #c82539;
+  --risk-4: #5a1d70;
+  --risk-x: #bdb9b0;
+
+  --tone-go: #2f9a72;
+  --tone-care: #d39b12;
+  --tone-wait: #1f4fd1;
+  --tone-hold: #c82539;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #0e1012;
+    --panel: #15181b;
+    --raised: #1c2024;
+    --ink: #eceae4;
+    --ink-2: #b2b4b6;
+    --ink-3: #80858a;
+    --line: #2b3035;
+    --line-2: #22262a;
+    --brand: #6d93ff;
+    --brand-ink: #0b1020;
+    --focus: #8fb0ff;
+    --shadow: 0 0 0;
+    --milestone: #f2b705;
+    --milestone-sh: #3fa34f;
+    --glass: color-mix(in srgb, var(--panel) 76%, transparent);
+    --glass-edge: rgb(255 255 255 / 0.07);
+
+    --risk-0: #3fbf8f;
+    --risk-1: #f0b82a;
+    --risk-2: #ff7a3d;
+    --risk-3: #ff4d5e;
+    --risk-4: #b45ad6;
+    --risk-x: #4a4f55;
+
+    --tone-go: #3fbf8f;
+    --tone-care: #f0b82a;
+    --tone-wait: #6d93ff;
+    --tone-hold: #ff4d5e;
+  }
+}
+
+@theme inline {
+  --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Geist Mono Variable', ui-monospace, monospace;
+  --font-display: 'Mona Sans Variable', 'Geist Variable', ui-sans-serif, sans-serif;
+  --font-tamil: 'Noto Sans Tamil Variable', 'Tamil Sangam MN', 'Latha', sans-serif;
+
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-raised: var(--raised);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-line: var(--line);
+  --color-line-2: var(--line-2);
+  --color-brand: var(--brand);
+  --color-brand-ink: var(--brand-ink);
+  --color-risk-0: var(--risk-0);
+  --color-risk-1: var(--risk-1);
+  --color-risk-2: var(--risk-2);
+  --color-risk-3: var(--risk-3);
+  --color-risk-4: var(--risk-4);
+  --color-risk-x: var(--risk-x);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Floating surfaces over the map: blur, a 1px inner edge for refraction, a shadow tinted to the page. */
+@utility glass {
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(22px) saturate(1.5);
+  backdrop-filter: blur(22px) saturate(1.5);
+  box-shadow:
+    inset 0 0 0 1px var(--glass-edge),
+    0 1px 0 0 rgb(var(--shadow) / 0.04),
+    0 30px 70px -28px rgb(var(--shadow) / 0.45);
+}
+
+/* Fine grain over everything, so flat fills don't feel sterile. */
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  pointer-events: none;
+  opacity: 0.05;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.9 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* Display: Mona Sans set wide. Width and weight are variable axes, so headlines can settle into place. */
+.display {
+  font-family: var(--font-display);
+  font-weight: 640;
+  font-stretch: 116%;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+.display em {
+  font-style: italic;
+  font-weight: 380;
+}
+
+.press {
+  transition: transform 220ms cubic-bezier(0.32, 0.72, 0, 1), background-color 220ms cubic-bezier(0.32, 0.72, 0, 1), opacity 220ms, box-shadow 300ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+.press:active {
+  transform: scale(0.97);
+}
+
+.shimmer {
+  background: linear-gradient(100deg, var(--line-2) 30%, color-mix(in srgb, var(--line-2) 40%, var(--raised)) 50%, var(--line-2) 70%);
+  background-size: 300% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+@keyframes shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -50% 0; }
+}
+
+/* Route draws itself on, run by run (delay and duration set inline). */
+.lw-draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: lw-draw var(--d, 1.2s) linear var(--delay, 0s) forwards;
+}
+@keyframes lw-draw {
+  to { stroke-dashoffset: 0; }
+}
+.lw-fade-in {
+  opacity: 0;
+  animation: lw-fade 0.4s ease-out var(--delay, 1.2s) forwards;
+}
+@keyframes lw-fade {
+  to { opacity: 1; }
+}
+/* While routing: a marching line between the two ends. */
+.lw-pending {
+  stroke-dasharray: 6 10;
+  animation: lw-march 0.9s linear infinite;
+}
+@keyframes lw-march {
+  to { stroke-dashoffset: -16; }
+}
+.lw-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: lw-pulse 1.6s ease-out infinite;
+}
+@keyframes lw-pulse {
+  0% { transform: scale(1); opacity: 0.7; }
+  100% { transform: scale(3.2); opacity: 0; }
+}
+
+/* Support stops on the map: small lettered discs, colour by kind. */
+.lw-stop {
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  font: 700 9px/1 var(--font-sans);
+  color: #fff;
+  box-shadow: 0 0 0 2px var(--raised), 0 4px 10px -4px rgb(0 0 0 / 0.5);
+}
+.lw-stop-fuel { background: #16181a; }
+.lw-stop-ev { background: #1f8a70; }
+.lw-stop-hospital { background: #c82539; }
+.lw-stop-food { background: #b8610e; }
+.lw-stop-toilets { background: #5f6368; }
+/* Shut when you'll pass: still shown (it exists), but faded and struck, so the eye skips it. */
+.lw-stop-shut {
+  opacity: 0.45;
+  filter: grayscale(1);
+  text-decoration: line-through;
+}
+.leaflet-container:not(.zoom-near) .lw-stop-food,
+.leaflet-container:not(.zoom-near) .lw-stop-toilets {
+  display: none;
+}
+
+/* Story landmarks on the map: a milestone-yellow diamond that pops in, staggered along the road. */
+.lw-place span {
+  display: block;
+  width: 10px;
+  height: 10px;
+  margin: 2px;
+  rotate: 45deg;
+  border-radius: 2px;
+  background: var(--milestone);
+  box-shadow: 0 0 0 2px var(--raised), 0 4px 10px -3px rgb(0 0 0 / 0.5);
+  animation: lw-pop 520ms cubic-bezier(0.32, 0.72, 0, 1) calc(var(--i, 0) * 70ms) both;
+}
+@keyframes lw-pop {
+  from { scale: 0; opacity: 0; }
+  to { scale: 1; opacity: 1; }
+}
+
+.lw-wind {
+  transition: opacity 300ms ease;
+}
+
+.leaflet-top.leaflet-right {
+  top: 60px;
+}
+/* On phones the planner sheet overlaps the map's bottom edge. */
+@media (max-width: 1023px) {
+  .leaflet-bottom {
+    bottom: 28px;
+  }
+}
+
+/* Spotlight edge: a ring of brand light that follows the pointer (position fed in as --mx/--my). */
+.spotlight {
+  position: relative;
+  isolation: isolate;
+}
+.spotlight::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: radial-gradient(180px circle at var(--mx, -200px) var(--my, -200px), var(--brand), transparent 70%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: 0;
+  transition: opacity 300ms cubic-bezier(0.32, 0.72, 0, 1);
+  pointer-events: none;
+}
+@media (hover: hover) {
+  .spotlight:hover::after {
+    opacity: 1;
+  }
+}
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* Leaflet chrome in our palette */
+.leaflet-container {
+  background: var(--bg);
+  font-family: var(--font-sans);
+}
+.leaflet-control-attribution {
+  background: color-mix(in srgb, var(--panel) 85%, transparent) !important;
+  color: var(--ink-3) !important;
+  font-size: 10px;
+}
+.leaflet-control-attribution a {
+  color: var(--ink-2) !important;
+}
+.leaflet-bar a {
+  background: var(--raised) !important;
+  color: var(--ink) !important;
+  border-color: var(--line) !important;
+}
+.leaflet-tooltip.lw-tip {
+  background: var(--raised);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.12);
+  padding: 6px 9px;
+  font-size: 12px;
+}
+.leaflet-tooltip.lw-tip::before {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

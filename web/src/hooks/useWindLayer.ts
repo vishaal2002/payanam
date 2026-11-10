@@ -1,0 +1,254 @@
+import L from 'leaflet';
+import { useEffect, useRef, useState } from 'react';
+import { fetchCurrentWind } from '../api/wind';
+import { isAbort } from '../lib/http';
+import { buildField, contains, gridPoints, sampleField, type Bounds, type WindField } from '../lib/windField';
+
+export type WindStatus = 'off' | 'loading' | 'live' | 'error';
+
+const NX = 11;
+const NY = 8;
+/** Pixel cell for the screen-space velocity grid. */
+const CELL = 8;
+/** Pixels per frame per km/h: a visual scale, not a physical one. */
+const SPEED_SCALE = 0.032;
+const MAX_AGE = 90;
+/** Speed bands (km/h) and the palette entry each one uses. */
+const BANDS: [number, string][] = [
+  [12, '--ink-3'],
+  [25, '--risk-0'],
+  [40, '--risk-1'],
+  [55, '--risk-2'],
+  [Infinity, '--risk-3'],
+];
+
+function viewBounds(map: L.Map, pad: number): Bounds {
+  const b = map.getBounds().pad(pad);
+  return {
+    south: Math.max(-80, b.getSouth()),
+    north: Math.min(80, b.getNorth()),
+    west: b.getWest(),
+    east: b.getEast(),
+  };
+}
+
+/**
+ * Animated particles following the wind right now, drawn on a canvas in its own Leaflet pane
+ * under the routes. One small batched request per settled view; paused while the map moves.
+ */
+export function useWindLayer(map: L.Map | null, enabled: boolean, opacity: number): WindStatus {
+  const [status, setStatus] = useState<WindStatus>('off');
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const opacityRef = useRef(opacity);
+
+  useEffect(() => {
+    opacityRef.current = opacity;
+    if (canvasRef.current) canvasRef.current.style.opacity = String(opacity);
+  }, [opacity]);
+
+  useEffect(() => {
+    if (!map || !enabled) return;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const pane = map.getPane('wind') ?? map.createPane('wind');
+    pane.style.zIndex = '350';
+    pane.style.pointerEvents = 'none';
+    const canvas = L.DomUtil.create('canvas', 'lw-wind', pane);
+    canvas.style.opacity = String(opacityRef.current);
+    canvasRef.current = canvas;
+    const ctx = canvas.getContext('2d')!;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+
+    let field: WindField | null = null;
+    let fetched: { bounds: Bounds; zoom: number } | null = null;
+    let grid: Float32Array | null = null; // [vx, vy, speed] per cell
+    let gw = 0;
+    let gh = 0;
+    let particles: { x: number; y: number; age: number }[] = [];
+    let moving = false;
+    let frame = 0;
+    let ctrl: AbortController | null = null;
+    let debounce = 0;
+    const colors = () => {
+      const css = getComputedStyle(document.documentElement);
+      return BANDS.map(([, v]) => css.getPropertyValue(v).trim());
+    };
+    let palette = colors();
+
+    const size = () => map.getSize();
+
+    const rebuild = () => {
+      const { x: w, y: h } = size();
+      L.DomUtil.setPosition(canvas, map.containerPointToLayerPoint([0, 0]));
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+      canvas.style.width = `${w}px`;
+      canvas.style.height = `${h}px`;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      palette = colors();
+      if (!field) return;
+      gw = Math.ceil(w / CELL) + 1;
+      gh = Math.ceil(h / CELL) + 1;
+      grid = new Float32Array(gw * gh * 3);
+      for (let gy = 0; gy < gh; gy++) {
+        for (let gx = 0; gx < gw; gx++) {
+          const ll = map.containerPointToLatLng([gx * CELL, gy * CELL]);
+          const uv = sampleField(field, ll.lat, ll.lng);
+          const k = (gy * gw + gx) * 3;
+          if (!uv) {
+            grid[k + 2] = -1;
+            continue;
+          }
+          grid[k] = uv[0] * SPEED_SCALE;
+          grid[k + 1] = -uv[1] * SPEED_SCALE; // north is up the screen
+          grid[k + 2] = Math.hypot(uv[0], uv[1]);
+        }
+      }
+      const count = Math.min(2400, Math.round((w * h) / 420));
+      particles = Array.from({ length: count }, () => ({
+        x: Math.random() * w,
+        y: Math.random() * h,
+        age: Math.floor(Math.random() * MAX_AGE),
+      }));
+      if (reduced) drawStatic();
+    };
+
+    const velocity = (x: number, y: number) => {
+      if (!grid) return null;
+      const gx = Math.round(x / CELL);
+      const gy = Math.round(y / CELL);
+      if (gx < 0 || gy < 0 || gx >= gw || gy >= gh) return null;
+      const k = (gy * gw + gx) * 3;
+      return grid[k + 2]! < 0 ? null : grid.subarray(k, k + 3);
+    };
+
+    const band = (speed: number) => BANDS.findIndex(([max]) => speed < max);
+
+    /** Reduced motion: still streamlines instead of moving particles. */
+    function drawStatic() {
+      const { x: w, y: h } = size();
+      ctx.clearRect(0, 0, w, h);
+      ctx.lineWidth = 1.1;
+      ctx.globalAlpha = 0.55;
+      for (const p of particles.slice(0, 700)) {
+        let { x, y } = p;
+        const v0 = velocity(x, y);
+        if (!v0) continue;
+        ctx.strokeStyle = palette[band(v0[2]!)]!;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        for (let s = 0; s < 22; s++) {
+          const v = velocity(x, y);
+          if (!v) break;
+          x += v[0]! * 3;
+          y += v[1]! * 3;
+          ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    const tick = () => {
+      frame = requestAnimationFrame(tick);
+      if (moving || !grid) return;
+      const { x: w, y: h } = size();
+      ctx.globalCompositeOperation = 'destination-in';
+      ctx.fillStyle = 'rgba(0,0,0,0.92)';
+      ctx.fillRect(0, 0, w, h);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.lineWidth = 1.25;
+      ctx.lineCap = 'round';
+      const paths = BANDS.map(() => new Path2D());
+      for (const p of particles) {
+        const v = p.age < MAX_AGE ? velocity(p.x, p.y) : null;
+        if (!v) {
+          p.x = Math.random() * w;
+          p.y = Math.random() * h;
+          p.age = 0;
+          continue;
+        }
+        const nx = p.x + v[0]!;
+        const ny = p.y + v[1]!;
+        const path = paths[band(v[2]!)]!;
+        path.moveTo(p.x, p.y);
+        path.lineTo(nx, ny);
+        p.x = nx;
+        p.y = ny;
+        p.age++;
+      }
+      paths.forEach((path, i) => {
+        ctx.strokeStyle = palette[i]!;
+        ctx.stroke(path);
+      });
+    };
+
+    const load = () => {
+      const view = viewBounds(map, 0);
+      const zoom = map.getZoom();
+      if (fetched && contains(fetched.bounds, view) && Math.abs(fetched.zoom - zoom) < 1.5) {
+        rebuild();
+        return;
+      }
+      const target = viewBounds(map, 0.25);
+      ctrl?.abort();
+      ctrl = new AbortController();
+      setStatus('loading');
+      fetchCurrentWind(gridPoints(target, NX, NY), ctrl.signal)
+        .then((samples) => {
+          field = buildField(target, NX, NY, samples);
+          fetched = { bounds: target, zoom };
+          setStatus('live');
+          rebuild();
+        })
+        .catch((err) => {
+          if (!isAbort(err)) setStatus('error');
+        });
+    };
+
+    const onMoveStart = () => {
+      moving = true;
+    };
+    const onZoomStart = () => {
+      moving = true;
+      canvas.style.opacity = '0';
+    };
+    const onMoveEnd = () => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      moving = false;
+      canvas.style.opacity = String(opacityRef.current);
+      rebuild();
+      window.clearTimeout(debounce);
+      debounce = window.setTimeout(load, 450);
+    };
+
+    map.on('movestart', onMoveStart);
+    map.on('zoomstart', onZoomStart);
+    map.on('moveend', onMoveEnd);
+    map.on('resize', onMoveEnd);
+    const scheme = window.matchMedia('(prefers-color-scheme: dark)');
+    const onScheme = () => {
+      palette = colors();
+    };
+    scheme.addEventListener('change', onScheme);
+
+    rebuild();
+    load();
+    if (!reduced) frame = requestAnimationFrame(tick);
+
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(debounce);
+      ctrl?.abort();
+      map.off('movestart', onMoveStart);
+      map.off('zoomstart', onZoomStart);
+      map.off('moveend', onMoveEnd);
+      map.off('resize', onMoveEnd);
+      scheme.removeEventListener('change', onScheme);
+      canvas.remove();
+      canvasRef.current = null;
+      setStatus('off');
+    };
+  }, [map, enabled]);
+
+  return enabled ? status : 'off';
+}

@@ -1,0 +1,92 @@
+import { clock, distance, duration, type UnitSystem } from '../lib/format';
+import { RISK_LEVELS, type RiskLevel } from './modes';
+import type { Factor } from './risk';
+import { bestRouteAt, type Evaluation, type Plan, type Reading } from './window';
+
+export type VerdictTone = 'go' | 'care' | 'wait' | 'hold';
+
+export interface Verdict {
+  tone: VerdictTone;
+  headline: string;
+  detail: string;
+}
+
+export const FACTOR_LABEL: Record<Factor, string> = {
+  wind: 'strong wind',
+  rain: 'heavy rain',
+  snow: 'snowfall',
+  thunder: 'thunderstorms',
+  visibility: 'poor visibility',
+  ghat: 'wet hill roads',
+  air: 'polluted air',
+  heat: 'heat stress',
+  cold: 'freezing temperatures',
+  dark: 'darkness',
+  glare: 'sun in your eyes',
+};
+
+/** The condition that covers the most distance at the evaluation's worst level, and where it starts. */
+export function worstStretch(e: Evaluation): { factor: string; first: Reading; km: number } | null {
+  const at = e.readings.filter((r) => r.assessment && r.assessment.level === e.worst && e.worst > 0);
+  if (!at.length) return null;
+  const byFactor = new Map<string, number>();
+  for (const r of at) {
+    const a = r.assessment!;
+    const label = a.loadRule ? 'wind on your load' : FACTOR_LABEL[a.factor!];
+    byFactor.set(label, (byFactor.get(label) ?? 0) + r.checkpoint.spanKm);
+  }
+  const [factor] = [...byFactor].sort((a, b) => b[1] - a[1])[0]!;
+  return { factor, first: at[0]!, km: at.reduce((s, r) => s + r.checkpoint.spanKm, 0) };
+}
+
+const levelWord = (l: RiskLevel) => RISK_LEVELS[l].toLowerCase();
+
+/** "18 km in", or "from the start" when it begins at the door. */
+const into = (km: number, units: UnitSystem, lead = '') => (km < 1 ? 'from the start' : `${lead}${distance(km, units)} in`);
+
+export function verdictFor(plan: Plan, units: UnitSystem): Verdict {
+  const { journeyIndex, offset } = plan.recommended;
+  const rec = plan.evaluations[journeyIndex]![offset]!;
+  const now = plan.evaluations[bestRouteAt(plan, 0)]![0]!;
+  const verb = plan.mode.verb;
+  const window = plan.maxOffset;
+
+  if (rec.worst === 4) {
+    const s = worstStretch(rec);
+    return {
+      tone: 'hold',
+      headline: 'Hold off',
+      detail: `Every route and every departure in the next ${window} h meets no-go conditions${
+        s ? `, mainly ${s.factor}` : ''
+      }. Check back later; the forecast updates hourly.`,
+    };
+  }
+
+  if (offset === 0) {
+    if (rec.worst === 0) {
+      return { tone: 'go', headline: `Clear to ${verb} now`, detail: 'Low risk the whole way at the times you’ll be there.' };
+    }
+    const s = worstStretch(rec)!;
+    return {
+      tone: 'care',
+      headline: rec.worst === 1 ? `Fine to ${verb} now, with care` : 'Now is your best window',
+      detail: `Expect ${distance(s.km, units)} of ${levelWord(rec.worst)} ${s.factor} ${into(
+        s.first.checkpoint.km,
+        units,
+        'from ',
+      )}, around ${clock(s.first.etaMs, plan.createdMs)}.${
+        rec.worst >= 2 ? ` Waiting up to ${window} h doesn’t improve on this.` : ''
+      }`,
+    };
+  }
+
+  const s = worstStretch(now);
+  const wait = duration((rec.departMs - plan.createdMs) / 1000);
+  return {
+    tone: 'wait',
+    headline: `Leave ${clock(rec.departMs, plan.createdMs)}`,
+    detail: s
+      ? `Leaving now meets ${levelWord(now.worst)} ${s.factor} ${into(s.first.checkpoint.km, units)}. Waiting ${wait} brings the worst down to ${levelWord(rec.worst)}.`
+      : `Waiting ${wait} brings the worst down to ${levelWord(rec.worst)}.`,
+  };
+}
