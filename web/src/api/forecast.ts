@@ -1,4 +1,5 @@
 import { config } from '../config/env';
+import { sunPosition } from '../domain/sun';
 import { getJson } from '../lib/http';
 
 /** One forecast hour at one place, in metric units. */
@@ -34,10 +35,13 @@ export interface PointForecast {
   hours: HourConditions[];
 }
 
+/**
+ * Ten variables exactly: Open-Meteo bills a request with more than ten as more than one call per
+ * location. Day and night aren't requested; they come from the sun's position (domain/sun.ts).
+ */
 const HOURLY = [
   'temperature_2m',
   'apparent_temperature',
-  'is_day',
   'rain',
   'showers',
   'snowfall',
@@ -61,13 +65,26 @@ interface OpenMeteoLocation {
 /** Open-Meteo bills each location as a request, so batch them and keep batches modest. */
 const BATCH = 80;
 
+/**
+ * Forecasts by point for half an hour. Open-Meteo's free tier is metered per location per hour and per
+ * connection, so re-planning the same road (another mode, an edit, a retry) shouldn't pay twice.
+ */
+const CACHE_MS = 30 * 60_000;
+const cache = new Map<string, { at: number; days: number; value: PointForecast }>();
+const keyOf = (p: { lat: number; lng: number }) => `${p.lat.toFixed(4)},${p.lng.toFixed(4)}`;
+
 export async function fetchForecasts(
   points: { lat: number; lng: number }[],
   days: number,
   signal?: AbortSignal,
 ): Promise<PointForecast[]> {
+  const now = Date.now();
+  const missing = points.filter((p) => {
+    const hit = cache.get(keyOf(p));
+    return !hit || now - hit.at > CACHE_MS || hit.days < days;
+  });
   const batches: { lat: number; lng: number }[][] = [];
-  for (let i = 0; i < points.length; i += BATCH) batches.push(points.slice(i, i + BATCH));
+  for (let i = 0; i < missing.length; i += BATCH) batches.push(missing.slice(i, i + BATCH));
 
   const results: PointForecast[] = [];
   // Sequential on purpose: parallel bursts trip the free tier's per-minute limit.
@@ -100,7 +117,8 @@ export async function fetchForecasts(
         hours: times.map((_, j) => ({
           tempC: at('temperature_2m', j),
           feelsC: at('apparent_temperature', j),
-          isDay: at('is_day', j) === 1,
+          // Upper limb above the horizon, refraction included: the same rule as sunrise and sunset.
+          isDay: sunPosition(times[j]! * 1000, batch[i]!.lat, batch[i]!.lng).altitudeDeg > -0.833,
           aqi: null,
           rainMm: at('rain', j) + at('showers', j),
           snowCm: at('snowfall', j),
@@ -113,5 +131,6 @@ export async function fetchForecasts(
       });
     });
   }
-  return results;
+  for (const f of results) cache.set(keyOf(f), { at: now, days, value: f });
+  return points.map((p) => cache.get(keyOf(p))!.value);
 }

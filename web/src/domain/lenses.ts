@@ -10,7 +10,7 @@ export const LENSES: { id: Lens; label: string; factors: Factor[] }[] = [
   { id: 'air', label: 'Air', factors: ['air'] },
   { id: 'light', label: 'Light', factors: ['dark', 'glare'] },
   { id: 'heat', label: 'Heat', factors: ['heat', 'cold'] },
-  { id: 'land', label: 'Land', factors: ['ghat'] },
+  { id: 'land', label: 'Land', factors: ['ghat', 'closure'] },
 ];
 
 const BY_ID = Object.fromEntries(LENSES.map((l) => [l.id, l])) as Record<Lens, (typeof LENSES)[number]>;

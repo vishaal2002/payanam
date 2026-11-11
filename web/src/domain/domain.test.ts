@@ -7,11 +7,12 @@ import { aqiBand, indianAqi } from '../api/airQuality';
 import { lensLevel } from './lenses';
 import { assess, ghatLevel } from './risk';
 import { isOpenAt, parseOpeningHours } from './openingHours';
+import { PASS_BY_ID, passesOnPath, passStatus } from './passes';
 import { bordersFrom, buildStory, classify, elapsedAtKm, pickPlaces } from './story';
 import { longestGap, supplyFor, type TimedStop } from './supply';
 import { bearingGap, isSunGlare, sunEventBetween, sunPosition } from './sun';
 import { verdictFor } from './verdict';
-import { assignForecastPoints, buildPlan, marginScore, significantWorst } from './window';
+import { assignForecastPoints, buildPlan, forecastGridFor, marginScore, significantWorst } from './window';
 
 const MPH = 1.609344;
 const calm: HourConditions = { tempC: 15, feelsC: 15, isDay: true, aqi: 40, rainMm: 0, snowCm: 0, windKmh: 5, gustKmh: 8, visibilityM: 20000, code: 0, cloudPct: 0 };
@@ -363,5 +364,57 @@ describe('open when you get there', () => {
     expect(supply.closed).toBe(1);
     // Only the unmapped pump at km 120 still counts: the gap runs from it to the end.
     expect(supply.gap).toMatchObject({ fromKm: 120, toKm: 300 });
+  });
+});
+
+describe('seasonal passes', () => {
+  // A 30 km road over Baralacha La (32.758 N, 77.421 E).
+  const overPass: RawRoute = {
+    distanceMeters: 30_000,
+    durationSeconds: 3600,
+    coordinates: Array.from({ length: 61 }, (_, i) => [77.29 + (i / 60) * 0.262, 32.758 + Math.sin((i / 60) * Math.PI) * 0.002] as [number, number]),
+    segmentDurations: null,
+    summary: 'Manali-Leh Highway',
+    roads: [],
+  };
+
+  it('reads the season by month, with uncertain edges', () => {
+    const b = PASS_BY_ID.baralacha!;
+    expect(passStatus(b, Date.UTC(2026, 7, 10))).toBe('open');
+    expect(passStatus(b, Date.UTC(2026, 10, 10))).toBe('closed');
+    expect(passStatus(b, Date.UTC(2026, 5, 10))).toBe('uncertain');
+  });
+
+  it('finds the passes a road crosses, and only those', () => {
+    const j = buildJourney(overPass, MODES.motorcycle, 0);
+    expect(j.passes.map((p) => p.id)).toEqual(['baralacha']);
+    expect(j.passes[0]!.km).toBeGreaterThan(10);
+    expect(j.checkpoints.filter((c) => c.passId === 'baralacha')).toHaveLength(1);
+    expect(passesOnPath([[13.08, 80.27], [12.97, 77.59]], [0, 300])).toEqual([]);
+  });
+
+  it('makes a snowbound pass No-go in November and leaves August alone', () => {
+    const j = buildJourney(overPass, MODES.motorcycle, 0);
+    const assignment = assignForecastPoints([j], 0.05);
+    const plan = (nowMs: number) =>
+      buildPlan({ mode: MODES.motorcycle, loadLbs: 0, nowMs, journeys: [j], forecasts: forecastAll(assignment.points, nowMs - 3_600_000, () => ({})), assignment });
+    const nov = plan(Date.UTC(2026, 10, 10, 4)).evaluations[0]![0]!;
+    expect(nov.worst).toBe(4);
+    expect(nov.readings.find((r) => r.checkpoint.passId)!.assessment).toMatchObject({ level: 4, factor: 'closure' });
+    expect(verdictFor(plan(Date.UTC(2026, 10, 10, 4)), 'metric').detail).toMatch(/Baralacha La, which is usually open from June to October/);
+    const aug = plan(Date.UTC(2026, 7, 10, 4)).evaluations[0]![0]!;
+    expect(aug.readings.find((r) => r.checkpoint.passId)!.assessment!.levels.closure).toBe(0);
+  });
+});
+
+describe('spending fewer forecast calls', () => {
+  it('widens the forecast grid on long trips, never narrows a mode\'s own', () => {
+    expect(forecastGridFor(0.1, 80)).toBe(0.1);
+    expect(forecastGridFor(0.1, 300)).toBe(0.15);
+    expect(forecastGridFor(0.05, 900)).toBe(0.2);
+    const long = buildJourney(straightRoute(900, 80), MODES.car, 0);
+    expect(assignForecastPoints([long], forecastGridFor(0.1, 900)).points.length).toBeLessThan(
+      assignForecastPoints([long], 0.1).points.length,
+    );
   });
 });

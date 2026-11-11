@@ -6,6 +6,7 @@ import type { HourConditions, PointForecast } from '../api/forecast';
 import type { Checkpoint, Journey } from './journey';
 import type { RiskLevel, TravelMode } from './modes';
 import { assessForMode, type Assessment, type RoadContext } from './risk';
+import { PASS_BY_ID, passStatus } from './passes';
 import { isSunGlare } from './sun';
 
 const HOUR = 3_600_000;
@@ -44,6 +45,16 @@ export function assignForecastPoints(journeys: Journey[], gridDeg: number): Fore
 
 /** Days are counted in each place's local time, which can run up to 14 h ahead of UTC. */
 const MAX_UTC_AHEAD_H = 14;
+
+/**
+ * Forecast models resolve roughly 10 to 25 km over India. On long trips, forecast points closer than
+ * that buy duplicate data at one metered call each, so the grid widens with the distance.
+ */
+export function forecastGridFor(modeGridDeg: number, distanceKm: number): number {
+  if (distanceKm > 400) return Math.max(modeGridDeg, 0.2);
+  if (distanceKm > 150) return Math.max(modeGridDeg, 0.15);
+  return modeGridDeg;
+}
 
 /** Forecast days needed to cover `WINDOW_HOURS` of departures plus the longest trip. */
 export function forecastDaysNeeded(nowMs: number, longestTripS: number): number {
@@ -100,7 +111,9 @@ export function departureMs(plan: Pick<Plan, 'createdMs' | 'anchorMs'>, offset: 
 /** The road's own contribution at a checkpoint and moment: gradient, and a low sun dead ahead. */
 function roadAt(cp: Checkpoint, ms: number, c: HourConditions, mode: TravelMode): RoadContext {
   const glare = mode.thresholds.glare ? isSunGlare(ms, cp.lat, cp.lng, cp.headingDeg, c.cloudPct) : false;
-  return { gradePct: cp.gradePct, glare };
+  const pass = cp.passId ? passStatus(PASS_BY_ID[cp.passId]!, ms) : 'open';
+  const closure: RiskLevel = pass === 'closed' ? 4 : pass === 'uncertain' ? 3 : 0;
+  return { gradePct: cp.gradePct, glare, closure };
 }
 
 function conditionsAt(f: PointForecast, ms: number): HourConditions | null {

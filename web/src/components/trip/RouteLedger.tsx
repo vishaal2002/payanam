@@ -10,6 +10,7 @@ import {
 import { motion, useReducedMotion } from 'motion/react';
 import { aqiBand } from '../../api/airQuality';
 import { lensLevel, type Lens } from '../../domain/lenses';
+import { PASS_BY_ID } from '../../domain/passes';
 import { RISK_LEVELS, type RiskLevel } from '../../domain/modes';
 import { FACTOR_LABEL } from '../../domain/verdict';
 import type { Supply } from '../../domain/supply';
@@ -75,6 +76,8 @@ function describe(id: Row['id'], plan: Plan, e: Evaluation, units: UnitSystem): 
       return min < 3 ? `Down to ${temperature(min, units)}` : `Feels up to ${temperature(max, units)}`;
     }
     case 'land': {
+      const shut = rs.find((r) => r.assessment!.levels.closure > 0 && r.checkpoint.passId);
+      if (shut) return `${PASS_BY_ID[shut.checkpoint.passId!]!.name} ${shut.assessment!.levels.closure === 4 ? 'likely shut' : 'may be shut'}`;
       if (!plan.coverage.terrain) return 'Terrain unavailable';
       const steepest = Math.max(0, ...plan.journeys[e.journeyIndex]!.checkpoints.map((c) => c.gradePct));
       if (steepest < 3) return 'Mostly level roads';

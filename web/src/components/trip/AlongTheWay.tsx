@@ -55,6 +55,7 @@ const PLACE_ICON: Record<PlaceKind, Icon> = {
 };
 
 const FACTOR_ICON: Record<Factor, Icon> = {
+  closure: SnowflakeIcon,
   wind: WindIcon,
   rain: CloudRainIcon,
   snow: SnowflakeIcon,
@@ -101,6 +102,17 @@ function describeEvent(ev: StoryEvent, from: string, to: string, units: UnitSyst
         detail: `${RISK_LEVELS[ev.level]} from here`,
         tone: 'risk' as const,
       };
+    case 'pass': {
+      const { pass, status } = ev;
+      const height = `${Math.round(units === 'imperial' ? pass.elevationM * 3.28084 : pass.elevationM).toLocaleString()} ${units === 'imperial' ? 'ft' : 'm'}`;
+      const note = status === 'open' ? cap(pass.season) : status === 'closed' ? `Usually snowbound then; ${pass.season}` : `May still be shut; ${pass.season}`;
+      return {
+        icon: status === 'open' ? MountainsIcon : SnowflakeIcon,
+        title: `Cross ${pass.name}, ${height}`,
+        detail: note,
+        tone: status === 'open' ? ('brand' as const) : ('risk' as const),
+      };
+    }
     case 'supply': {
       const { gap, key } = ev;
       const what = key === 'fuel' ? 'fuel' : 'food or water';
@@ -173,9 +185,11 @@ export function AlongTheWay({ plan, evaluation, story, supply, from, to, units }
               // Name the day where it changes (and at the start if it isn't today); otherwise show the distance.
               const prevDay = i > 0 ? clockParts(events[i - 1]!.ms, plan.createdMs).day : 'Today';
               const newDay = at.day !== prevDay;
-              const key = ev.kind === 'place' ? `p${ev.place.pageId}` : ev.kind === 'border' ? `b${ev.border.to}` : ev.kind === 'weather' ? `w${ev.km}` : ev.kind === 'supply' ? 'supply' : ev.kind;
+              const key = ev.kind === 'place' ? `p${ev.place.pageId}` : ev.kind === 'border' ? `b${ev.border.to}` : ev.kind === 'weather' ? `w${ev.km}` : ev.kind === 'supply' ? 'supply' : ev.kind === 'pass' ? `x${ev.pass.id}` : ev.kind;
               const color = d.tone === 'risk' && ev.kind === 'weather'
                 ? riskVar(ev.level)
+                : d.tone === 'risk' && ev.kind === 'pass'
+                  ? riskVar(ev.status === 'closed' ? 4 : 3)
                 : d.tone === 'care'
                   ? 'var(--risk-1)'
                   : d.tone === 'brand'

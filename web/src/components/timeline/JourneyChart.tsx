@@ -3,7 +3,7 @@ import { RISK_LEVELS } from '../../domain/modes';
 import { riskField, type Plan } from '../../domain/window';
 import { useColorScheme } from '../../hooks/useColorScheme';
 import { clock, dayLabel, distance, hourLabel, type UnitSystem } from '../../lib/format';
-import { resolveRiskColors } from '../../lib/riskStyle';
+import { mixHex, resolveRiskColors, RISK_INTENSITY } from '../../lib/riskStyle';
 
 interface JourneyChartProps {
   plan: Plan;
@@ -84,7 +84,13 @@ export function JourneyChart({ plan, journeyIndex, offset, onOffset, units }: Jo
     const line = css.getPropertyValue('--line').trim();
     const brand = css.getPropertyValue('--brand').trim();
 
-    // Risk field: painted opaque offscreen, then laid down once at reduced alpha (no seams).
+    // Risk field: each level pre-mixed into the panel colour at its own intensity (quiet when fine,
+    // loud when not) and painted opaque, so neighbouring cells meet without seams.
+    const panel = css.getPropertyValue('--panel').trim();
+    const ramp = RISK_INTENSITY[scheme === 'dark' ? 'dark' : 'light'];
+    const cell: Record<string, string> = {};
+    for (const k of [0, 1, 2, 3, 4] as const) cell[k] = mixHex(colors[k], panel, ramp[k]);
+    cell.x = mixHex(colors.x, panel, ramp[5]);
     const field2d = new OffscreenCanvas(c.width, c.height);
     const f = field2d.getContext('2d')!;
     f.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -95,13 +101,12 @@ export function JourneyChart({ plan, journeyIndex, offset, onOffset, units }: Jo
       row.forEach((level, h) => {
         const x0 = xOf(Math.max(0, h - 0.5));
         const x1 = xOf(Math.min(hours, h + 0.5));
-        f.fillStyle = colors[level ?? 'x'];
+        f.fillStyle = cell[level ?? 'x']!;
         f.fillRect(Math.floor(x0), Math.floor(y0), Math.ceil(x1 - x0) + 1, Math.ceil(y1 - y0) + 1);
       });
     });
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.globalAlpha = scheme === 'dark' ? 0.5 : 0.38;
     ctx.drawImage(field2d, 0, 0);
     ctx.restore();
 

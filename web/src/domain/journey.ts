@@ -1,5 +1,6 @@
 import type { LngLat, RawRoute } from '../api/routing';
 import type { TravelMode } from './modes';
+import { passesOnPath } from './passes';
 import { bearingDeg } from './sun';
 
 export interface Checkpoint {
@@ -20,6 +21,8 @@ export interface Checkpoint {
   headingDeg: number;
   /** Ground elevation, m. Filled in once elevations load. */
   elevationM?: number;
+  /** A seasonal mountain pass this checkpoint stands for (see `passes.ts`). */
+  passId?: string;
 }
 
 export interface Stop {
@@ -45,6 +48,8 @@ export interface Journey {
   pathKm: number[];
   checkpoints: Checkpoint[];
   stops: Stop[];
+  /** Seasonal mountain passes crossed, in order. */
+  passes: { id: string; km: number }[];
 }
 
 const EARTH_KM = 6371.0088;
@@ -202,6 +207,15 @@ export function buildJourney(raw: RawRoute, mode: TravelMode, engineRank: number
     durationS: s.durationS,
   }));
 
+  // Mark the checkpoint nearest each seasonal pass, so its closure is read at the hour you get there.
+  const path: [number, number][] = coords.map(([lng, lat]) => [lat, lng]);
+  const pathKm = Array.from(cumKm, (k) => k * scale);
+  const passes = passesOnPath(path, pathKm).map(({ pass, km }) => {
+    const nearest = checkpoints.reduce((b, cp) => (Math.abs(cp.km - km) < Math.abs(b.km - km) ? cp : b));
+    nearest.passId = pass.id;
+    return { id: pass.id, km };
+  });
+
   return {
     id: `r${engineRank}`,
     engineRank,
@@ -209,9 +223,10 @@ export function buildJourney(raw: RawRoute, mode: TravelMode, engineRank: number
     distanceKm: raw.distanceMeters / 1000,
     movingS,
     totalS: elapsedAt(movingS),
-    path: coords.map(([lng, lat]) => [lat, lng]),
-    pathKm: Array.from(cumKm, (km) => km * scale),
+    path,
+    pathKm,
     checkpoints,
     stops,
+    passes,
   };
 }

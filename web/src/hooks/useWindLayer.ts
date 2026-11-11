@@ -6,8 +6,10 @@ import { buildField, contains, gridPoints, sampleField, type Bounds, type WindFi
 
 export type WindStatus = 'off' | 'loading' | 'live' | 'error';
 
-const NX = 11;
-const NY = 8;
+// Each sample is one metered forecast call, and the field is interpolated between them, so a coarse
+// grid looks the same: 9 x 6 = 54 calls per fetch.
+const NX = 9;
+const NY = 6;
 /** Pixel cell for the screen-space velocity grid. */
 const CELL = 8;
 /** Pixels per frame per km/h: a visual scale, not a physical one. */
@@ -189,7 +191,8 @@ export function useWindLayer(map: L.Map | null, enabled: boolean, opacity: numbe
         rebuild();
         return;
       }
-      const target = viewBounds(map, 0.25);
+      // Fetch well past the edges, so ordinary panning stays inside what's already loaded.
+      const target = viewBounds(map, 0.5);
       ctrl?.abort();
       ctrl = new AbortController();
       setStatus('loading');

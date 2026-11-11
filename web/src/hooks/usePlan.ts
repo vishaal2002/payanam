@@ -5,7 +5,7 @@ import { fetchForecasts } from '../api/forecast';
 import { fetchRoutes } from '../api/routing';
 import { buildJourney, haversineKm, withGrades } from '../domain/journey';
 import { MODES } from '../domain/modes';
-import { assignForecastPoints, buildPlan, forecastDaysNeeded, type Plan } from '../domain/window';
+import { assignForecastPoints, buildPlan, forecastDaysNeeded, forecastGridFor, type Plan } from '../domain/window';
 import { ApiError, isAbort } from '../lib/http';
 import type { TripRequest } from '../lib/trip';
 
@@ -43,7 +43,8 @@ export async function computePlan(
 
   onStage('forecast');
   const nowMs = Date.now();
-  const assignment = assignForecastPoints(journeys, mode.forecastGridDeg);
+  const longestKm = Math.max(...journeys.map((j) => j.distanceKm));
+  const assignment = assignForecastPoints(journeys, forecastGridFor(mode.forecastGridDeg, longestKm));
   const allCheckpoints = journeys.flatMap((j) => j.checkpoints);
   // Weather is required; air quality and terrain enrich the plan but never block it.
   const [forecasts, air, elevations] = await Promise.all([
@@ -93,9 +94,13 @@ export function usePlan() {
     } catch (err) {
       if (isAbort(err) || ctrl.signal.aborted) return;
       const api = err instanceof ApiError ? err : null;
+      // The free services limit each connection per hour; say so in plain words rather than relaying the raw reply.
+      const busy = api?.kind === 'rate_limited'
+        ? `The free ${api.service.toLowerCase()} service has hit its hourly limit for your connection. It resets within the hour; try again in a few minutes.`
+        : null;
       setState({
         status: 'error',
-        message: api?.message ?? 'Something went wrong while planning. Please try again.',
+        message: busy ?? api?.message ?? 'Something went wrong while planning. Please try again.',
         retryable: api?.retryable ?? true,
         trip,
       });

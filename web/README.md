@@ -23,6 +23,9 @@ hours, and answers two questions together: *which way* and *when to leave*.
   `opening_hours` at the moment you'll reach them, on the place's own clock, for the departure you've picked. A pump
   that's shut when you pass doesn't count toward the longest gap, and a long gap becomes a line in the story: "Last
   open fuel for 348 km".
+- **Snowbound passes.** Route engines don't know that Shinku La, Baralacha La or Zoji La are shut in winter. Payanam
+  carries a checked list of seasonal Himalayan passes with their usual months, reads each one at the date you'd reach
+  it, marks a shut pass No-go (Severe at the edges of the season) and says why, above the verdict.
 - **Sun glare.** Payanam works out where the sun is (locally, no API) and flags stretches where a low sun sits dead
   ahead and the sky is clear. It's part of the Light lens and the departure advice.
 
@@ -63,8 +66,9 @@ There is no backend. Every service is public, keyless and called directly from t
 | Routes, bike and foot | FOSSGIS OSRM | `routing.openstreetmap.de/routed-{bike,foot}` |
 | Place search | Photon (komoot) | `photon.komoot.io` |
 | Air quality | Open-Meteo air quality | `air-quality-api.open-meteo.com/v1` |
-| Elevation | Open-Meteo elevation | `api.open-meteo.com/v1/elevation` |
-| Stops (fuel, EV, hospitals) | OpenStreetMap via Overpass | `overpass-api.de` (use a dedicated instance in production) |
+| Elevation | AWS Open Data Terrain Tiles (Terrarium PNG, decoded in the browser); Open-Meteo elevation as fallback | `s3.amazonaws.com/elevation-tiles-prod` |
+| Stops (fuel, EV, hospitals, food) | Static index built weekly from the Geofabrik India extract (OSM, ODbL) | `/stops/` on this site |
+| Stops outside the index | OpenStreetMap via Overpass, with failover | `overpass-api.de`, then `overpass.private.coffee` |
 | Places along the route | Wikipedia GeoData API (CC BY-SA) | `en.wikipedia.org/w/api.php` |
 | State and country borders | Photon reverse geocoding (OpenStreetMap) | `photon.komoot.io/reverse` |
 | Sun position, glare, sunrise and sunset | Computed in the browser | none |
@@ -103,6 +107,21 @@ hour that reaches the mildest worst-level on offer. Waiting has a cost, so a lat
 trip meaningfully safer, not by shaving an average. The 0–100 *margin* score explains the ranking but never
 decides it.
 
+## The stops index
+
+`.github/workflows/stops-index.yml` runs every Monday: it downloads the Geofabrik India extract, keeps fuel, charging,
+hospitals, restaurants, fast food and toilets with `osmium`, and runs `scripts/build-stops-index.ts` to write 1-degree
+tiles (`public/stops/{core,food}/<lat>_<lng>.json`) plus `index.json`. It commits only when a tile changed. Cars load
+the `core` layer; walkers and cyclists also load `food`. Routes outside the index's coverage fall back to Overpass.
+
+To build it yourself (Node 24+, osmium-tool):
+
+```bash
+osmium tags-filter india-latest.osm.pbf nwr/amenity=fuel,charging_station,hospital,restaurant,fast_food,toilets -o stops.osm.pbf
+osmium export stops.osm.pbf -f geojsonseq -a type,id --geometry-types=point,polygon -o stops.geojsonseq
+node scripts/build-stops-index.ts stops.geojsonseq public/stops
+```
+
 ## Develop
 
 ```bash
@@ -127,9 +146,11 @@ the original HaulGuard deployment.
 - Open-Meteo's free tier is for non-commercial use (10k calls/day; each location counts).
 - The default Esri gray-canvas tiles likely need an ArcGIS account for production use. Swap them through
   `VITE_TILES_*`, or move to MapLibre with OpenFreeMap vector tiles (see docs/VISION.md).
-- The public Overpass servers are often at capacity (HTTP 502). Stops try each server in `VITE_OVERPASS_URL` in
-  turn, and the plan never waits on them. For launch, serve stops from a pre-extracted static index instead (see
-  docs/VISION.md).
+- Open-Meteo meters each location as a call, per connection: about 5,000 an hour. A plan uses at most 240
+  (forecast points, 10 variables each; elevation comes from free terrain tiles), the wind layer ~90 per new view.
+  Forecasts are cached for 30 minutes, but many users behind one carrier IP (common on Indian mobile networks) will need a caching proxy or a paid
+  plan.
+- Overpass is only a fallback now (routes outside the stops index), and it's often at capacity.
 - Wikipedia asks for 3 or fewer concurrent requests; the story stays within that. Put a caching proxy in front
   before real traffic.
 - Forecast-model visibility is noisy, so it can raise road modes to Severe but never to No-go.

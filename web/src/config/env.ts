@@ -13,6 +13,10 @@ export const config = {
   forecastBaseUrl: base(env.VITE_FORECAST_BASE_URL, 'https://api.open-meteo.com/v1'),
   forecastApiKey: env.VITE_FORECAST_API_KEY?.trim() || undefined,
   airQualityBaseUrl: base(env.VITE_AIR_QUALITY_BASE_URL, 'https://air-quality-api.open-meteo.com/v1'),
+  /** Terrarium-encoded elevation tiles (AWS Open Data Terrain Tiles by default; any z/x/y PNG source works). */
+  terrainTilesUrl: env.VITE_TERRAIN_TILES_URL?.trim() || 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png',
+  /** Static stops index (built weekly from OpenStreetMap); same-origin by default. */
+  stopsIndexUrl: base(env.VITE_STOPS_INDEX_URL, `${import.meta.env.BASE_URL}stops`),
   /** Tried in order: public Overpass servers run at capacity at busy times, so a mirror backs up the main one. */
   overpassUrls: (env.VITE_OVERPASS_URL?.trim() || 'https://overpass-api.de/api/interpreter,https://overpass.private.coffee/api/interpreter')
     .split(',')

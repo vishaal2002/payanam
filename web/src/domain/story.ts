@@ -8,6 +8,7 @@ import type { WikiPlace } from '../api/wiki';
 import type { Journey } from './journey';
 import type { RiskLevel } from './modes';
 import type { Factor } from './risk';
+import { PASS_BY_ID, passStatus, type MountainPass, type PassStatus } from './passes';
 import { sunEventBetween } from './sun';
 import type { Gap, Supply } from './supply';
 import type { Evaluation } from './window';
@@ -149,6 +150,7 @@ export type StoryEvent = { km: number; ms: number } & (
   | { kind: 'summit'; elevationM: number }
   | { kind: 'weather'; factor: Factor; level: RiskLevel }
   | { kind: 'supply'; key: Supply['key']; gap: Gap }
+  | { kind: 'pass'; pass: MountainPass; status: PassStatus }
 );
 
 /** Seconds after departure that the traveller reaches `km`, from the timed checkpoints. */
@@ -182,6 +184,11 @@ export function buildStory(
   }
 
   for (const b of borders) events.push({ kind: 'border', km: b.km, ms: at(b.km), border: b });
+  for (const p of j.passes) {
+    const pass = PASS_BY_ID[p.id]!;
+    const ms = at(p.km);
+    events.push({ kind: 'pass', km: p.km, ms, pass, status: passStatus(pass, ms) });
+  }
   for (const p of places) events.push({ kind: 'place', km: p.km, ms: at(p.km), place: p });
 
   for (let i = 1; i < e.readings.length; i++) {
@@ -197,7 +204,8 @@ export function buildStory(
   const elevations = j.checkpoints.map((c) => c.elevationM).filter((v): v is number => v !== undefined);
   if (elevations.length === j.checkpoints.length) {
     const top = j.checkpoints.reduce((m, c) => (c.elevationM! > m.elevationM! ? c : m));
-    if (top.elevationM! - Math.min(...elevations) >= 250 && top.km > 0.5 && top.km < j.distanceKm - 0.5) {
+    const nearPass = j.passes.some((p) => Math.abs(p.km - top.km) < 8);
+    if (!nearPass && top.elevationM! - Math.min(...elevations) >= 250 && top.km > 0.5 && top.km < j.distanceKm - 0.5) {
       events.push({ kind: 'summit', km: top.km, ms: at(top.km), elevationM: top.elevationM! });
     }
   }
@@ -208,7 +216,8 @@ export function buildStory(
   for (const r of e.readings) {
     const level = r.assessment?.level ?? 0;
     const factor = r.assessment?.factor;
-    if (level >= 2 && prev < 2 && factor && factor !== 'dark' && weather < MAX_WEATHER) {
+    // Darkness has sunset; a shut pass has its own line.
+    if (level >= 2 && prev < 2 && factor && factor !== 'dark' && factor !== 'closure' && weather < MAX_WEATHER) {
       events.push({ kind: 'weather', km: r.checkpoint.km, ms: r.etaMs, factor, level: level as RiskLevel });
       weather++;
     }

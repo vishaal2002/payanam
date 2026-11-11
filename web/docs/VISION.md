@@ -223,8 +223,8 @@ It plays once per session, click or any key skips it, and reduced motion gets th
 
 | Phase | Scope |
 | --- | --- |
-| **Done** | Open when you get there (opening hours at your ETA, gap and story line); Overpass failover. Brand reveal and hand-off; motion tokens; route-tracing loader; sun-glare hazard; "Along the way" (Wikipedia places, state and country borders by bisection, sunrise and sunset, highest point, weather turns) with map landmarks; copy fixes. |
-| **Next (reliability first)** | **A static stops index**: fuel, EV, food, toilets and hospitals for India extracted weekly from the Geofabrik OSM extract (ODbL) by a free GitHub Action into small grid tiles on the static host. It replaces live Overpass calls, which were failing at capacity (HTTP 502) during testing. Then: MapLibre migration with a Payanam style (also removes the Esri licensing risk); open-when-you-arrive; journey card; Cloudflare edge cache. |
+| **Done** | Static stops index (weekly CI from Geofabrik, tiles served with the site, Overpass only as fallback); seasonal pass closures; plan screens split into a lazy chunk (main bundle 238 to 211 KB gzip); forecast and elevation caching. Open when you get there (opening hours at your ETA, gap and story line); Overpass failover. Brand reveal and hand-off; motion tokens; route-tracing loader; sun-glare hazard; "Along the way" (Wikipedia places, state and country borders by bisection, sunrise and sunset, highest point, weather turns) with map landmarks; copy fixes. |
+| **Next (reliability first)** | **Forecast capacity**: today each plan costs ~100-150 metered calls (10 variables, elevation from terrain tiles, a wider grid on long trips). At launch, move to Open-Meteo's paid Standard plan behind a Cloudflare Worker that holds the key and caches by grid point and hour; at scale, self-host Open-Meteo (same API, one setting). A proxy in front of the *free* API would not help: it would funnel every user through one IP's allowance, and the free tier is non-commercial. Then: MapLibre migration with a Payanam style (also removes the Esri licensing risk); journey card. |
 | **Then** | Season planner; river and flood watch; multi-stop trips and pace control; PWA offline. |
 | **Mobile** | Monorepo split; Expo app with the driver view and alerts. |
 
@@ -236,9 +236,10 @@ It plays once per session, click or any key skips it, and reduced motion gets th
   long straight sun-facing stretches, not every bend.
 - Wikipedia coverage is uneven: rich around heritage corridors, thin on rural roads. The story
   degrades to borders, sun and terrain, which still read well.
-- Live Overpass is the least reliable free dependency: during testing the main public server was at
-  capacity and the mirror took over 80 s. Until the static index lands, stops are best effort; the
-  plan, story and verdict never wait on them.
+- Open-Meteo's free limit is per connection (about 5,000 location-calls an hour). One heavy tester
+  exhausted it in an afternoon; Indian mobile carriers share IPs between many users. This is the free
+  stack's binding constraint at launch, ahead of routing.
+- The pass list is curated, not live: BRO opens and closes roads on its own schedule each year.
 - Opening hours are mapped for a minority of Indian stops. Unmapped ones count as "likely open", so
   the feature removes known-shut stops rather than claiming the rest are open.
 - Routing doesn't know seasonal closures (Manali to Leh routes in November although the pass is shut).

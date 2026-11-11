@@ -2,7 +2,7 @@ import { ArrowCounterClockwiseIcon } from '@phosphor-icons/react';
 import { RISK_LEVELS } from '../../domain/modes';
 import type { Verdict } from '../../domain/verdict';
 import type { Evaluation, Plan } from '../../domain/window';
-import { clockParts, duration } from '../../lib/format';
+import { clockHero, clockParts, duration } from '../../lib/format';
 import { riskVar } from '../../lib/riskStyle';
 import { MarginGauge } from '../ui/MarginGauge';
 import { KineticWords, TiltSurface } from '../ui/motion';
@@ -27,6 +27,11 @@ export function VerdictCard({ plan, verdict, selected, isRecommended, onReset }:
   const tone = `var(--tone-${verdict.tone})`;
   const leave = clockParts(selected.departMs, plan.createdMs);
   const arrive = clockParts(selected.arriveMs, plan.createdMs);
+  // "Wait" verdicts lead with the time itself: it's the answer, so it gets the hero type.
+  const rec = plan.evaluations[plan.recommended.journeyIndex]![plan.recommended.offset]!;
+  const hero = verdict.tone === 'wait' ? clockHero(rec.departMs) : null;
+  const recDay = clockParts(rec.departMs, plan.createdMs).day;
+  const waitFor = duration((rec.departMs - plan.createdMs) / 1000);
 
   return (
     <TiltSurface className="rounded-[28px]">
@@ -49,9 +54,26 @@ export function VerdictCard({ plan, verdict, selected, isRecommended, onReset }:
               <span className="size-1.5 rounded-[2px]" style={{ background: tone }} aria-hidden />
               {TONE_LABEL[verdict.tone]}
             </span>
-            <h2 className="display mt-2.5 text-[31px] leading-[1.02] text-ink">
-              <KineticWords key={verdict.headline} text={verdict.headline} />
-            </h2>
+            {hero ? (
+              <h2 className="mt-3 text-ink" aria-label={verdict.headline}>
+                <span className="block text-[13px] font-medium text-ink-2" aria-hidden>
+                  Leave {recDay === 'Today' ? 'today' : recDay === 'Tomorrow' ? 'tomorrow' : `on ${recDay}`} at
+                </span>
+                <span className="display mt-0.5 flex items-baseline gap-1.5 leading-none tnum" aria-hidden>
+                  <span className="text-[56px] tracking-[-0.045em]">
+                    <KineticWords key={hero.main} text={hero.main} />
+                  </span>
+                  {hero.period && <span className="text-[20px] font-[560] tracking-[-0.01em] text-ink-2">{hero.period}</span>}
+                </span>
+                <span className="mt-2 block font-mono text-[11.5px] tnum text-ink-3" aria-hidden>
+                  in {waitFor}
+                </span>
+              </h2>
+            ) : (
+              <h2 className="display mt-2.5 text-[31px] leading-[1.02] text-ink">
+                <KineticWords key={verdict.headline} text={verdict.headline} />
+              </h2>
+            )}
           </div>
           <MarginGauge value={selected.margin} level={selected.worst} />
         </div>

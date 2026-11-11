@@ -1,0 +1,57 @@
+# Weekly: rebuild Payanam's static stops index (fuel, EV charging, hospitals, food, toilets)
+# from the Geofabrik India extract of OpenStreetMap, and commit it if anything changed.
+# Data © OpenStreetMap contributors, ODbL 1.0. Geofabrik extracts are free to download.
+name: Stops index
+
+on:
+  schedule:
+    - cron: '30 2 * * 1' # Mondays 02:30 UTC (08:00 IST), after Geofabrik's nightly India build
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: stops-index
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install osmium
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
+
+      - name: Download the India extract
+        run: curl -fsSL --retry 3 -o india.osm.pbf https://download.geofabrik.de/asia/india-latest.osm.pbf
+
+      - name: Keep only the amenities Payanam uses, as GeoJSON
+        run: |
+          osmium tags-filter india.osm.pbf \
+            nwr/amenity=fuel,charging_station,hospital,restaurant,fast_food,toilets \
+            -o stops.osm.pbf
+          osmium export stops.osm.pbf -f geojsonseq -a type,id \
+            --geometry-types=point,polygon -o stops.geojsonseq
+
+      - name: Build tiles
+        run: node web/scripts/build-stops-index.ts stops.geojsonseq web/public/stops "Geofabrik India extract"
+
+      - name: Commit if changed
+        run: |
+          git add web/public/stops
+          # index.json always changes (build time); only commit when a tile did.
+          if git diff --cached --quiet -- 'web/public/stops/core' 'web/public/stops/food'; then
+            echo "No stop changes this week."
+            exit 0
+          fi
+          git config user.name 'payanam-data'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "data: refresh stops index from OpenStreetMap"
+          git push

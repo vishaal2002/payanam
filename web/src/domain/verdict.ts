@@ -1,5 +1,6 @@
 import { clock, distance, duration, type UnitSystem } from '../lib/format';
 import { RISK_LEVELS, type RiskLevel } from './modes';
+import { PASS_BY_ID } from './passes';
 import type { Factor } from './risk';
 import { bestRouteAt, type Evaluation, type Plan, type Reading } from './window';
 
@@ -12,6 +13,7 @@ export interface Verdict {
 }
 
 export const FACTOR_LABEL: Record<Factor, string> = {
+  closure: 'snowbound pass',
   wind: 'strong wind',
   rain: 'heavy rain',
   snow: 'snowfall',
@@ -52,6 +54,16 @@ export function verdictFor(plan: Plan, units: UnitSystem): Verdict {
   const window = plan.maxOffset;
 
   if (rec.worst === 4) {
+    // A pass shut for the season isn't weather to wait out: say which pass, and when it usually opens.
+    const shut = rec.readings.find((r) => r.assessment?.levels.closure === 4 && r.checkpoint.passId);
+    if (shut) {
+      const pass = PASS_BY_ID[shut.checkpoint.passId!]!;
+      return {
+        tone: 'hold',
+        headline: 'Hold off',
+        detail: `Every route crosses ${pass.name}, which is ${pass.season}. Waiting hours won't help; check BRO for the opening date or plan another way.`,
+      };
+    }
     const s = worstStretch(rec);
     return {
       tone: 'hold',

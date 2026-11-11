@@ -1,17 +1,10 @@
-import { ArrowClockwiseIcon, ArrowRightIcon, LinkSimpleIcon, PencilSimpleIcon, WarningCircleIcon } from '@phosphor-icons/react';
+import { ArrowClockwiseIcon, ArrowRightIcon, PencilSimpleIcon, WarningCircleIcon } from '@phosphor-icons/react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { formatPlace } from './api/places';
 import { Splash } from './components/brand/Splash';
 import { RouteMap, type MapPadding } from './components/map/RouteMap';
-import { DepartureStrip } from './components/timeline/DepartureStrip';
-import { TripView } from './components/timeline/TripView';
-import { AlongTheWay } from './components/trip/AlongTheWay';
-import { Milestones } from './components/trip/Milestones';
-import { RouteLedger } from './components/trip/RouteLedger';
-import { RouteList } from './components/trip/RouteList';
 import { TripForm } from './components/trip/TripForm';
-import { VerdictCard } from './components/trip/VerdictCard';
 import { KineticWords } from './components/ui/motion';
 import { Wordmark } from './components/ui/Wordmark';
 import type { Lens } from './domain/lenses';
@@ -29,6 +22,12 @@ import { shouldPlayIntro } from './lib/brand';
 import { MODE_ICON } from './lib/modeIcons';
 import { EASE, rise, SPRING, stagger } from './lib/motion';
 import { loadRecent, saveRecent, tripFromSearch, tripToSearch, type TripRequest } from './lib/trip';
+
+// Plan screens and the chart aren't needed for the first paint: they load when planning starts.
+const loadPanels = () => import('./components/plan/PlanPanels');
+const loadTripView = () => import('./components/timeline/TripView');
+const PlanPanels = lazy(loadPanels);
+const TripView = lazy(() => loadTripView().then((m) => ({ default: m.TripView })));
 
 const initialTrip = tripFromSearch(window.location.search);
 /** Decided once per page load (StrictMode double-renders must not replay or skip it). */
@@ -65,6 +64,8 @@ export default function App() {
 
   const start = useCallback(
     (t: TripRequest) => {
+      void loadPanels();
+      void loadTripView();
       window.history.replaceState(null, '', tripToSearch(t));
       setRecent(saveRecent(t));
       setEditing(false);
@@ -75,7 +76,11 @@ export default function App() {
 
   // A shared link opens straight into its plan.
   useEffect(() => {
-    if (initialTrip) void run(initialTrip);
+    if (initialTrip) {
+      void loadPanels();
+      void loadTripView();
+      void run(initialTrip);
+    }
   }, [run]);
 
   const journeyIndex = plan
@@ -109,7 +114,9 @@ export default function App() {
   };
 
   const tripView = plan && (
-    <TripView plan={plan} journeyIndex={journeyIndex} offset={offset} onOffset={setOffset} units={units} />
+    <Suspense fallback={<div className="shimmer h-full rounded-[18px]" />}>
+      <TripView plan={plan} journeyIndex={journeyIndex} offset={offset} onOffset={setOffset} units={units} />
+    </Suspense>
   );
 
   return (
@@ -175,52 +182,28 @@ export default function App() {
 
           <Status state={state} onRetry={() => trip && start(trip)} />
 
-          <AnimatePresence mode="wait">
-            {plan && verdict && evaluation && (
-              <motion.div key={plan.createdMs} variants={stagger} initial="hidden" animate="show" className="space-y-5">
-                <motion.div variants={rise}>
-                  <VerdictCard
-                    plan={plan}
-                    verdict={verdict}
-                    selected={evaluation}
-                    isRecommended={offset === plan.recommended.offset && journeyIndex === plan.recommended.journeyIndex}
-                    onReset={() => setSelection({ plan, offset: plan.recommended.offset, pinned: null })}
-                  />
-                </motion.div>
-                <motion.div variants={rise}>
-                  <DepartureStrip plan={plan} journeyIndex={journeyIndex} offset={offset} onOffset={setOffset} />
-                </motion.div>
-                {!isDesktop && (
-                  <motion.section variants={rise} className="h-[300px] rounded-[22px] bg-raised p-3 shadow-[inset_0_0_0_1px_var(--line-2)]">
-                    {tripView}
-                  </motion.section>
-                )}
-                <motion.div variants={rise}>
-                  <RouteList plan={plan} offset={offset} journeyIndex={journeyIndex} onSelect={setPinned} units={units} />
-                </motion.div>
-                <motion.div variants={rise}>
-                  <RouteLedger plan={plan} evaluation={evaluation} lens={lens} onLens={setLens} stops={stops} supply={supply} units={units} />
-                </motion.div>
-                <motion.div variants={rise}>
-                  <AlongTheWay
-                    plan={plan}
-                    evaluation={evaluation}
-                    story={story}
-                    supply={supply}
-                    from={trip?.from.name ?? 'Start'}
-                    to={trip?.to.name ?? 'Destination'}
-                    units={units}
-                  />
-                </motion.div>
-                <motion.div variants={rise}>
-                  <Milestones plan={plan} evaluation={evaluation} destination={trip?.to.name ?? ''} lens={lens} units={units} />
-                </motion.div>
-                <motion.div variants={rise}>
-                  <ShareLink />
-                </motion.div>
-              </motion.div>
-            )}
-          </AnimatePresence>
+          {plan && verdict && evaluation && (
+            <Suspense fallback={<div className="shimmer h-64 rounded-[22px]" />}>
+              <PlanPanels
+                plan={plan}
+                verdict={verdict}
+                evaluation={evaluation}
+                offset={offset}
+                journeyIndex={journeyIndex}
+                onOffset={setOffset}
+                onSelectJourney={setPinned}
+                onReset={() => setSelection({ plan, offset: plan.recommended.offset, pinned: null })}
+                lens={lens}
+                onLens={setLens}
+                stops={stops}
+                supply={supply}
+                story={story}
+                trip={trip}
+                units={units}
+                inlineChart={isDesktop ? null : tripView}
+              />
+            </Suspense>
+          )}
 
           {state.status === 'idle' && <Starters recent={recent} onPick={pick} />}
         </div>
@@ -230,6 +213,8 @@ export default function App() {
           <a className="underline decoration-line underline-offset-2 hover:text-ink" href="https://open-meteo.com" target="_blank" rel="noreferrer">Open-Meteo</a>
           {' · '}Routes{' '}
           <a className="underline decoration-line underline-offset-2 hover:text-ink" href="https://project-osrm.org" target="_blank" rel="noreferrer">OSRM</a>
+          {' · '}Terrain{' '}
+          <a className="underline decoration-line underline-offset-2 hover:text-ink" href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noreferrer">AWS Terrain Tiles</a>
           {' · '}Map data © OpenStreetMap contributors
         </footer>
       </motion.aside>
@@ -397,26 +382,6 @@ function Starters({ recent, onPick }: Readonly<{ recent: TripRequest[]; onPick: 
   );
 }
 
-function ShareLink() {
-  const [copied, setCopied] = useState(false);
-  return (
-    <button
-      type="button"
-      onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(window.location.href);
-          setCopied(true);
-          setTimeout(() => setCopied(false), 1600);
-        } catch {
-          /* clipboard blocked: the URL bar still has the link */
-        }
-      }}
-      className="press inline-flex items-center gap-1.5 rounded-lg px-1 text-xs font-medium text-ink-2 hover:text-ink"
-    >
-      <LinkSimpleIcon size={14} /> {copied ? 'Link copied' : 'Copy a link to this trip'}
-    </button>
-  );
-}
 
 /** Loading, in the brand's own terms: a road being traced between two ends, over and over. */
 function RouteTracer() {

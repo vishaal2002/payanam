@@ -5,6 +5,9 @@ interface ImportMetaEnv {
   readonly VITE_FORECAST_API_KEY?: string;
   readonly VITE_AIR_QUALITY_BASE_URL?: string;
   readonly VITE_OVERPASS_URL?: string;
+  readonly VITE_STOPS_INDEX_URL?: string;
+  readonly VITE_TERRAIN_TILES_URL?: string;
+  readonly VITE_WIKIPEDIA_API_URL?: string;
   readonly VITE_PLACES_BASE_URL?: string;
   readonly VITE_ROUTING_CAR_BASE_URL?: string;
   readonly VITE_ROUTING_BIKE_BASE_URL?: string;

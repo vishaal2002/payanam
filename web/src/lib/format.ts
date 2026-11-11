@@ -67,6 +67,14 @@ export function clock(ms: number, nowMs = Date.now()): string {
   return `${dayFmt.format(ms)} ${t}`;
 }
 
+/** A clock time split for display type: { main: '6:30', period: 'AM' } (period empty on 24-hour locales). */
+export function clockHero(ms: number): { main: string; period: string } {
+  const parts = timeFmt.formatToParts(ms);
+  const period = parts.find((p) => p.type === 'dayPeriod')?.value ?? '';
+  const main = parts.filter((p) => p.type !== 'dayPeriod').map((p) => p.value).join('').trim();
+  return { main, period };
+}
+
 /** Time and day separately, for tight layouts: { time: '3:40 PM', day: 'Tomorrow' }. */
 export function clockParts(ms: number, nowMs = Date.now()): { time: string; day: string } {
   return { time: timeFmt.format(ms), day: dayLabel(ms, nowMs) };

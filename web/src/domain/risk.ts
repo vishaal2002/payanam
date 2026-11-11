@@ -1,12 +1,14 @@
 import type { HourConditions } from '../api/forecast';
 import type { ModeThresholds, RiskLevel, TravelMode } from './modes';
 
-export type Factor = 'wind' | 'rain' | 'snow' | 'thunder' | 'visibility' | 'ghat' | 'air' | 'heat' | 'cold' | 'dark' | 'glare';
+export type Factor = 'closure' | 'wind' | 'rain' | 'snow' | 'thunder' | 'visibility' | 'ghat' | 'air' | 'heat' | 'cold' | 'dark' | 'glare';
 
 /** What the road itself adds at a checkpoint and moment: its gradient, and whether a low sun sits dead ahead. */
 export interface RoadContext {
   gradePct?: number;
   glare?: boolean;
+  /** A seasonal pass here that's shut (No-go) or may be (Severe) when you arrive. */
+  closure?: RiskLevel;
 }
 
 export interface Assessment {
@@ -84,7 +86,9 @@ export function assess(
     }
   }
 
+  // Closure first: when a shut pass ties with weather at No-go, the pass is the reason to report.
   const levels: Record<Factor, RiskLevel> = {
+    closure: road.closure ?? 0,
     wind: windLevel,
     rain: ascending(c.rainMm, t.rain, false),
     snow: ascending(c.snowCm, t.snow, false),

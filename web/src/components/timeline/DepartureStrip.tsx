@@ -62,9 +62,10 @@ export function DepartureStrip({ plan, journeyIndex, offset, onOffset }: Readonl
           {row.map((e) => {
             const h = 10 + (e.margin / 100) * 90;
             const active = e.offset === offset;
-            let barOpacity = 0.5;
+            // Quiet when it's fine, loud when it isn't: a calm hour shouldn't shout like a stormy one.
+            let barOpacity = [0.42, 0.5, 0.68, 0.82, 0.9][e.worst]!;
             if (active) barOpacity = 1;
-            else if (hover === e.offset) barOpacity = 0.85;
+            else if (hover === e.offset) barOpacity = Math.min(1, barOpacity + 0.25);
             return (
               <motion.rect
                 key={e.offset}

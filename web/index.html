@@ -7,6 +7,12 @@
     <meta name="theme-color" content="#eeece6" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0e1012" media="(prefers-color-scheme: dark)" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- Warm up the hosts the first screen and the first plan hit, so the TLS handshakes are done early. -->
+    <link rel="preconnect" href="https://server.arcgisonline.com" />
+    <link rel="preconnect" href="https://api.open-meteo.com" crossorigin />
+    <link rel="preconnect" href="https://photon.komoot.io" crossorigin />
+    <link rel="dns-prefetch" href="https://router.project-osrm.org" />
+    <link rel="dns-prefetch" href="https://air-quality-api.open-meteo.com" />
     <title>Payanam: know when to leave, and which way</title>
   </head>
   <body>
