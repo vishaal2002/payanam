@@ -156,20 +156,17 @@ export function RouteLedger({ plan, evaluation, lens, onLens, stops, supply, uni
   );
 }
 
-const STOP_LABEL = { fuel: 'fuel', ev: 'EV', hospital: 'hospital', food: 'food', toilets: 'toilet' } as const;
+const STOP_LABEL = { fuel: 'fuel', ev: 'chargers', food: 'food' } as const;
 
 function SupportRow({ stops, supply, total, units }: Readonly<{ stops: StopsState; supply: Supply | null; total: number; units: UnitSystem }>) {
   let text = 'Looking up fuel, charging and hospitals…';
   const Icon = supply?.key === 'ev' ? ChargingStationIcon : GasPumpIcon;
   if (stops.status === 'error') text = 'Stops unavailable right now';
-  const keyStops = supply ? supply.stops.filter((s) => s.kind === supply.key || (supply.key === 'fuel' && s.kind === 'ev')) : [];
+  const keyStops = supply?.keyStops ?? [];
   if (supply) {
-    const main = keyStops.filter((s) => s.kind === supply.key).length;
-    const ev = keyStops.length - main;
     const gap = supply.gap ? supply.gap.toKm - supply.gap.fromKm : 0;
     // Read at your ETA: a pump that's shut when you pass isn't part of the count that matters.
-    const label = supply.key === 'ev' ? 'chargers' : STOP_LABEL[supply.key];
-    text = `${main} ${label}${ev ? ` + ${ev} EV` : ''}${supply.closed ? `, ${supply.closed} shut then` : ''} · gap ${distance(gap, units)}${supply.beyondRange ? ', past your range' : ''}`;
+    text = `${keyStops.length} ${STOP_LABEL[supply.key]}${supply.closed ? `, ${supply.closed} shut then` : ''} · gap ${distance(gap, units)}${supply.beyondRange ? ', past your range' : ''}`;
   }
   const gap = supply?.gap ?? null;
 

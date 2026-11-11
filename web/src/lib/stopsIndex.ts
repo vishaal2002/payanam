@@ -7,7 +7,8 @@
  * Shared by the browser and the build script, so it imports nothing (Node runs it with type stripping).
  */
 
-export type StopKind = 'fuel' | 'ev' | 'hospital' | 'food' | 'toilets';
+/** `ev` charges a car; `ev2w` only charges or swaps batteries for scooters, motorcycles and autos. */
+export type StopKind = 'fuel' | 'ev' | 'ev2w' | 'hospital' | 'food' | 'toilets';
 
 /** Layers are split so a car trip never downloads every dhaba and toilet in the state. */
 export type Layer = 'core' | 'food';
@@ -21,9 +22,25 @@ export const AMENITY_KIND: Record<string, StopKind> = {
   toilets: 'toilets',
 };
 
-export const LAYER_OF: Record<StopKind, Layer> = { fuel: 'core', ev: 'core', hospital: 'core', food: 'food', toilets: 'food' };
+export const LAYER_OF: Record<StopKind, Layer> = { fuel: 'core', ev: 'core', ev2w: 'core', hospital: 'core', food: 'food', toilets: 'food' };
 
-const CODE: Record<StopKind, string> = { fuel: 'f', ev: 'e', hospital: 'h', food: 'd', toilets: 't' };
+const CODE: Record<StopKind, string> = { fuel: 'f', ev: 'e', ev2w: 's', hospital: 'h', food: 'd', toilets: 't' };
+
+/**
+ * Networks that only charge or swap batteries for two- and three-wheelers. India's OpenStreetMap
+ * chargers are full of them, and a car can't use one. Matched on name, brand or operator.
+ */
+const TWO_WHEELER_NETWORK = /\b(ather|e:? ?swap|yuma|sun mobility|vida|ola (electric|hypercharger)|bounce|battery ?smart|yulu|gogoro|esmito|voltup|revolt)\b/i;
+
+/** Which vehicles a charging station serves, from its OSM tags (or, in the index, its name alone). */
+export function chargerKind(tags: Readonly<Record<string, unknown>>): 'ev' | 'ev2w' {
+  const tag = (k: string) => (typeof tags[k] === 'string' ? (tags[k] as string).toLowerCase() : '');
+  if (tag('motorcar') === 'yes') return 'ev';
+  if (tag('motorcar') === 'no') return 'ev2w';
+  if (['scooter', 'motorcycle', 'bicycle'].some((k) => tag(k) === 'yes')) return 'ev2w';
+  const names = ['name', 'name:en', 'brand', 'operator', 'network'].map(tag).join(' ');
+  return TWO_WHEELER_NETWORK.test(names) ? 'ev2w' : 'ev';
+}
 const KIND_OF_CODE: Record<string, StopKind> = Object.fromEntries(Object.entries(CODE).map(([k, c]) => [c, k as StopKind]));
 
 export const TILE_DEG = 1;
@@ -50,8 +67,10 @@ export function encodeStop(s: IndexedStop): EncodedStop {
 }
 
 export function decodeStop(e: EncodedStop): IndexedStop | null {
-  const kind = KIND_OF_CODE[e[3]];
+  let kind = KIND_OF_CODE[e[3]];
   if (!kind) return null;
+  // Indexes built before the split keep scooter networks as `ev`; the name still gives them away.
+  if (kind === 'ev') kind = chargerKind({ name: e[4] });
   return { id: e[0], kind, name: e[4], lat: e[1] / 1e5, lng: e[2] / 1e5, hours: e[5] || null };
 }
 
@@ -91,8 +110,9 @@ function representativePoint(g: NonNullable<Feature['geometry']>): [number, numb
 
 export function stopFromFeature(f: Feature): IndexedStop | null {
   const p = f.properties ?? {};
-  const kind = AMENITY_KIND[String(p.amenity ?? '')];
+  let kind = AMENITY_KIND[String(p.amenity ?? '')];
   if (!kind || !f.geometry) return null;
+  if (kind === 'ev') kind = chargerKind(p);
   const pt = representativePoint(f.geometry);
   if (!pt) return null;
   const osmId = Number(p['@id']);
@@ -117,7 +137,7 @@ export function buildTiles(stops: Iterable<IndexedStop>): {
   counts: StopsManifest['counts'];
 } {
   const tiles = new Map<string, EncodedStop[]>();
-  const counts: StopsManifest['counts'] = { fuel: 0, ev: 0, hospital: 0, food: 0, toilets: 0 };
+  const counts: StopsManifest['counts'] = { fuel: 0, ev: 0, ev2w: 0, hospital: 0, food: 0, toilets: 0 };
   const bbox: StopsManifest['bbox'] = [90, 180, -90, -180];
   const seen = new Set<number>();
   for (const s of stops) {

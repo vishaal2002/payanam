@@ -27,6 +27,8 @@ export interface Supply {
   stops: TimedStop[];
   /** The supply that matters for this way of travelling: charging, for an electric vehicle. */
   key: 'fuel' | 'food' | 'ev';
+  /** The stops that supply it, read at your ETA. */
+  keyStops: TimedStop[];
   /** Electric range on a charge, km (null for fuel and for travel on foot or pedals). */
   rangeKm: number | null;
   /** The longest stretch between usable chargers is more than the range allows (with a margin). */
@@ -50,7 +52,12 @@ export const supplyKey = (mode: ModeId, electric = false): Supply['key'] => {
  */
 export const RANGE_MARGIN = 0.8;
 
-const isKey = (s: RoadStop, key: Supply['key']) => s.kind === key || (key === 'fuel' && s.kind === 'ev');
+/**
+ * A pump can't charge a battery and a charger can't fill a tank. An electric motorcycle can also use
+ * the scooter networks (Ather Grid and the like); a car can't.
+ */
+const isKey = (s: RoadStop, key: Supply['key'], mode: ModeId) =>
+  s.kind === key || (key === 'ev' && mode === 'motorcycle' && s.kind === 'ev2w');
 
 /** UTC offset of the forecast point nearest `km` on the selected route. */
 function offsetAt(plan: Plan, journeyIndex: number, km: number): number {
@@ -90,12 +97,13 @@ export function supplyFor(
     return { ...s, etaMs, open: isOpenAt(parseOpeningHours(s.hours), local) };
   });
   const key = supplyKey(mode, evRangeKm !== null);
-  const keyStops = timed.filter((s) => isKey(s, key));
+  const keyStops = timed.filter((s) => isKey(s, key, mode));
   const gap = longestGap(keyStops.filter((s) => s.open !== false), journey.distanceKm);
   const rangeKm = key === 'ev' ? evRangeKm : null;
   return {
     stops: timed,
     key,
+    keyStops,
     rangeKm,
     beyondRange: rangeKm !== null && gap !== null && gap.toKm - gap.fromKm > rangeKm * RANGE_MARGIN,
     closed: keyStops.filter((s) => s.open === false).length,

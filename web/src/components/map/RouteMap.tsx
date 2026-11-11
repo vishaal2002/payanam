@@ -116,6 +116,7 @@ const safe = (t: string) => t.replace(/[<>&"]/g, '');
 const STOP_STYLE: Record<StopKind, { letter: string; title: string }> = {
   fuel: { letter: 'F', title: 'Fuel' },
   ev: { letter: 'E', title: 'EV charging' },
+  ev2w: { letter: 'E', title: 'Scooter charging or battery swap' },
   hospital: { letter: 'H', title: 'Hospital' },
   food: { letter: 'D', title: 'Food' },
   toilets: { letter: 'T', title: 'Toilets' },

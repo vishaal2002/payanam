@@ -2,6 +2,7 @@ import { config } from '../config/env';
 import { ApiError, getJson, isAbort } from '../lib/http';
 import {
   AMENITY_KIND,
+  chargerKind,
   decodeStop,
   LAYER_OF,
   tileKey,
@@ -124,8 +125,10 @@ async function fromOverpass(boxes: Box[], kinds: Set<StopKind>, signal?: AbortSi
   const query = `[out:json][timeout:25];(${boxes.map((b) => `node["amenity"~"^(${amenities})$"](${bbox(b)});`).join('')});out body 2000;`;
   const data = await queryOverpass(query, signal);
   return data.elements.flatMap((e): RoadStop[] => {
-    const kind = AMENITY_KIND[e.tags?.amenity ?? ''];
+    let kind = AMENITY_KIND[e.tags?.amenity ?? ''];
     if (!kind) return [];
+    if (kind === 'ev') kind = chargerKind(e.tags ?? {});
+    if (!kinds.has(kind)) return [];
     const name = e.tags?.name ?? e.tags?.brand ?? e.tags?.operator ?? '';
     return [{ id: e.id, kind, name, lat: e.lat, lng: e.lon, hours: e.tags?.opening_hours ?? null }];
   });
@@ -152,7 +155,7 @@ export async function fetchStopsAlong(
   withFood: boolean,
   signal?: AbortSignal,
 ): Promise<RoadStop[]> {
-  const kinds = new Set<StopKind>(withFood ? ['fuel', 'ev', 'hospital', 'food', 'toilets'] : ['fuel', 'ev', 'hospital']);
+  const kinds = new Set<StopKind>(withFood ? ['fuel', 'ev', 'ev2w', 'hospital', 'food', 'toilets'] : ['fuel', 'ev', 'ev2w', 'hospital']);
   const pad = radiusM / 111_195 + 0.002;
   const boxes: Box[] = [];
   const CHUNK = 12;

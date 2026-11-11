@@ -374,15 +374,19 @@ describe('open when you get there', () => {
     const plan = buildPlan({ mode: MODES.car, loadLbs: 0, nowMs: Date.UTC(2026, 2, 16, 6), journeys: [j], forecasts, assignment });
     const e = plan.evaluations[0]![0]!;
     const charger = (id: number, km: number): TimedStop => ({ ...stop(id, km, null), kind: 'ev' });
-    const stops = [stop(1, 40, null), charger(2, 90), stop(3, 150, null), charger(4, 200)];
-    // Fuel counts pumps and chargers alike; electric counts only chargers.
-    expect(supplyFor(plan, e, stops, 'car').gap).toMatchObject({ fromKm: 200, toKm: 300 });
+    const swap: TimedStop = { ...stop(5, 145, null), kind: 'ev2w', name: 'Ather Grid' };
+    const stops = [stop(1, 40, null), charger(2, 90), stop(3, 150, null), charger(4, 200), swap];
+    // A tank fills only at pumps, and a car charges only at car chargers.
+    expect(supplyFor(plan, e, stops, 'car').gap).toMatchObject({ fromKm: 150, toKm: 300 });
+    expect(supplyFor(plan, e, stops, 'car').keyStops.map((s) => s.id)).toEqual([1, 3]);
     const ev = supplyFor(plan, e, stops, 'car', 150);
     expect(ev.key).toBe('ev');
     expect(ev.gap).toMatchObject({ fromKm: 90, toKm: 200 });
     // 110 km between chargers is under 80% of 150 km; under a 120 km range it isn't.
     expect(ev.beyondRange).toBe(false);
     expect(supplyFor(plan, e, stops, 'car', 120).beyondRange).toBe(true);
+    // An electric motorcycle can also use the scooter networks.
+    expect(supplyFor(plan, e, stops, 'motorcycle', 150).gap).toMatchObject({ fromKm: 200, toKm: 300 });
     // Walking and cycling stay on food and water whatever the range says.
     expect(supplyFor(plan, e, stops, 'walk', 150).key).toBe('food');
   });

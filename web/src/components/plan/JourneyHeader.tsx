@@ -73,8 +73,6 @@ export function JourneyHeader({ trip, plan, units, onEdit, onSaveOffline, savedM
             {fastest && (
               <span className="truncate font-mono text-[11px] tnum text-ink-3">
                 {distance(fastest.distanceKm, units)} · {duration(fastest.totalS)}
-                {trip.evRangeKm ? ` · EV ${distance(trip.evRangeKm, units)}` : ''}
-                {plan?.deadlineMs ? ` · by ${clock(plan.deadlineMs, plan.createdMs)}` : ''}
               </span>
             )}
           </span>
@@ -83,6 +81,16 @@ export function JourneyHeader({ trip, plan, units, onEdit, onSaveOffline, savedM
             <ShareLink />
           </span>
         </div>
+        {(trip.evRangeKm || plan?.deadlineMs) && (
+          <p className="px-2.5 pb-1.5 text-[11.5px] text-ink-3">
+            {[
+              trip.evRangeKm ? `Electric, ${distance(trip.evRangeKm, units)} range` : null,
+              plan?.deadlineMs ? `Arrive by ${clock(plan.deadlineMs, plan.createdMs)}` : null,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
+        )}
         {savedMs !== undefined && (
           <p className="mx-2.5 mb-1.5 mt-1 rounded-[10px] bg-[color-mix(in_srgb,var(--tone-care)_14%,transparent)] px-2.5 py-1.5 text-[11.5px] leading-snug text-ink-2">
             Offline copy saved {clock(savedMs, plan?.createdMs ?? savedMs)}. Departures and weather are as they were then; plan again when you have signal.

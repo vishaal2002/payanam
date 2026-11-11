@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildTiles, decodeStop, encodeStop, stopFromFeature, tileKey } from './stopsIndex';
+import { buildTiles, chargerKind, decodeStop, encodeStop, stopFromFeature, tileKey } from './stopsIndex';
 
 const point = (id: number, lng: number, lat: number, tags: Record<string, string>, type = 'node') => ({
   type: 'Feature',
@@ -41,5 +41,23 @@ describe('stops index', () => {
     expect(counts).toMatchObject({ fuel: 1, food: 1 });
     expect(bbox).toEqual([12.9, 77.5, 13.1, 80.2]);
     expect(tileKey(-0.5, -0.5)).toBe('-1_-1');
+  });
+
+  it('tells car chargers from scooter charging and battery swaps', () => {
+    expect(chargerKind({ name: 'Tata Power EZ Charge' })).toBe('ev');
+    expect(chargerKind({ name: 'Statiq', 'socket:type2_combo': '2' })).toBe('ev');
+    for (const name of ['Ather Grid', 'Honda e:swap', 'Sun Mobility', 'Yuma', 'Vida charging station', 'Ola Hypercharger', 'Battery Smart']) {
+      expect(chargerKind({ name })).toBe('ev2w');
+    }
+    expect(chargerKind({ operator: 'Bounce Infinity' })).toBe('ev2w');
+    // Tags win over names, and a place name that merely contains a network's letters doesn't count.
+    expect(chargerKind({ name: 'Ather Grid', motorcar: 'yes' })).toBe('ev');
+    expect(chargerKind({ name: 'BESCOM', motorcar: 'no' })).toBe('ev2w');
+    expect(chargerKind({ name: 'KSEB', scooter: 'yes' })).toBe('ev2w');
+    expect(chargerKind({ name: 'Vidarbha EV Hub' })).toBe('ev');
+    // The index carries no tags, so older tiles are split by name when read.
+    expect(decodeStop([1, 1297000, 7759000, 'e', 'Sun Mobility', ''])?.kind).toBe('ev2w');
+    expect(decodeStop([2, 1297000, 7759000, 'e', 'ChargeZone', ''])?.kind).toBe('ev');
+    expect(stopFromFeature(point(9, 77.59, 12.97, { amenity: 'charging_station', name: 'Ather Grid' }))?.kind).toBe('ev2w');
   });
 });
