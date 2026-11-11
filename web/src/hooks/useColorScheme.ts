@@ -1,17 +1,11 @@
 import { useSyncExternalStore } from 'react';
+import { resolvedTheme, subscribeTheme, themePref, type Theme, type ThemePref } from '../lib/theme';
 
-const query = '(prefers-color-scheme: dark)';
-
-function subscribe(cb: () => void) {
-  const mq = window.matchMedia(query);
-  mq.addEventListener('change', cb);
-  return () => mq.removeEventListener('change', cb);
+/** The theme actually on screen (system preference unless the person pinned one). */
+export function useColorScheme(): Theme {
+  return useSyncExternalStore(subscribeTheme, resolvedTheme, () => 'light');
 }
 
-export function useColorScheme(): 'light' | 'dark' {
-  return useSyncExternalStore(
-    subscribe,
-    () => (window.matchMedia(query).matches ? 'dark' : 'light'),
-    () => 'light',
-  );
+export function useThemePref(): ThemePref {
+  return useSyncExternalStore(subscribeTheme, themePref, () => 'auto');
 }

@@ -1,6 +1,7 @@
 import L from 'leaflet';
 import { useEffect, useRef, useState } from 'react';
 import { fetchCurrentWind } from '../api/wind';
+import { subscribeTheme } from '../lib/theme';
 import { isAbort } from '../lib/http';
 import { buildField, contains, gridPoints, sampleField, type Bounds, type WindField } from '../lib/windField';
 
@@ -8,8 +9,11 @@ export type WindStatus = 'off' | 'loading' | 'live' | 'error';
 
 // Each sample is one metered forecast call, and the field is interpolated between them, so a coarse
 // grid looks the same: 9 x 6 = 54 calls per fetch.
-const NX = 9;
-const NY = 6;
+const NX = 8;
+const NY = 5;
+/** Current wind updates every 15 minutes: a field fetched in that time is reused for any view it covers. */
+const FRESH_MS = 15 * 60_000;
+const recent: { bounds: Bounds; zoom: number; field: WindField; at: number }[] = [];
 /** Pixel cell for the screen-space velocity grid. */
 const CELL = 8;
 /** Pixels per frame per km/h: a visual scale, not a physical one. */
@@ -191,6 +195,16 @@ export function useWindLayer(map: L.Map | null, enabled: boolean, opacity: numbe
         rebuild();
         return;
       }
+      // Seen this part of the map lately (back to the overview, another route nearby)? No request.
+      const now = Date.now();
+      const hit = recent.find((r) => now - r.at < FRESH_MS && contains(r.bounds, view) && Math.abs(r.zoom - zoom) < 1.5);
+      if (hit) {
+        field = hit.field;
+        fetched = { bounds: hit.bounds, zoom: hit.zoom };
+        setStatus('live');
+        rebuild();
+        return;
+      }
       // Fetch well past the edges, so ordinary panning stays inside what's already loaded.
       const target = viewBounds(map, 0.5);
       ctrl?.abort();
@@ -200,6 +214,8 @@ export function useWindLayer(map: L.Map | null, enabled: boolean, opacity: numbe
         .then((samples) => {
           field = buildField(target, NX, NY, samples);
           fetched = { bounds: target, zoom };
+          recent.unshift({ bounds: target, zoom, field, at: Date.now() });
+          recent.length = Math.min(recent.length, 6);
           setStatus('live');
           rebuild();
         })
@@ -228,11 +244,10 @@ export function useWindLayer(map: L.Map | null, enabled: boolean, opacity: numbe
     map.on('zoomstart', onZoomStart);
     map.on('moveend', onMoveEnd);
     map.on('resize', onMoveEnd);
-    const scheme = window.matchMedia('(prefers-color-scheme: dark)');
-    const onScheme = () => {
+    // Appearance can change from the system or from settings: re-read the palette either way.
+    const offScheme = subscribeTheme(() => {
       palette = colors();
-    };
-    scheme.addEventListener('change', onScheme);
+    });
 
     rebuild();
     load();
@@ -246,7 +261,7 @@ export function useWindLayer(map: L.Map | null, enabled: boolean, opacity: numbe
       map.off('zoomstart', onZoomStart);
       map.off('moveend', onMoveEnd);
       map.off('resize', onMoveEnd);
-      scheme.removeEventListener('change', onScheme);
+      offScheme();
       canvas.remove();
       canvasRef.current = null;
       setStatus('off');

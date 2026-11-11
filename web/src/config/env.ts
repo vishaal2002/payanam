@@ -13,6 +13,12 @@ export const config = {
   forecastBaseUrl: base(env.VITE_FORECAST_BASE_URL, 'https://api.open-meteo.com/v1'),
   forecastApiKey: env.VITE_FORECAST_API_KEY?.trim() || undefined,
   airQualityBaseUrl: base(env.VITE_AIR_QUALITY_BASE_URL, 'https://air-quality-api.open-meteo.com/v1'),
+  /** Forecast providers in fallback order (see docs/WEATHER.md). */
+  weatherProviders: (env.VITE_WEATHER_PROVIDERS?.trim() || 'open-meteo,met-norway')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean),
+  metNorwayBaseUrl: base(env.VITE_MET_NORWAY_BASE_URL, 'https://api.met.no/weatherapi'),
   /** Terrarium-encoded elevation tiles (AWS Open Data Terrain Tiles by default; any z/x/y PNG source works). */
   terrainTilesUrl: env.VITE_TERRAIN_TILES_URL?.trim() || 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png',
   /** Static stops index (built weekly from OpenStreetMap); same-origin by default. */
@@ -24,13 +30,23 @@ export const config = {
     .filter(Boolean),
   placesBaseUrl: base(env.VITE_PLACES_BASE_URL, 'https://photon.komoot.io'),
   wikipediaApiUrl: base(env.VITE_WIKIPEDIA_API_URL, 'https://en.wikipedia.org/w/api.php'),
+  /**
+   * The basemap. By default, OpenFreeMap's vector styles (free, no key, no request limits, OSM data
+   * under ODbL) drawn by MapLibre. Setting VITE_TILES_LIGHT_URL / VITE_TILES_DARK_URL to z/x/y raster
+   * tile URLs switches to raster tiles instead (a self-hosted server, say).
+   */
   tiles: {
-    light: env.VITE_TILES_LIGHT_URL?.trim()
-      || 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
-    dark: env.VITE_TILES_DARK_URL?.trim()
-      || 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
-    attribution: 'Tiles &copy; Esri, HERE, Garmin, &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-    maxZoom: 16,
+    style: {
+      light: base(env.VITE_MAP_STYLE_LIGHT_URL, 'https://tiles.openfreemap.org/styles/positron'),
+      dark: base(env.VITE_MAP_STYLE_DARK_URL, 'https://tiles.openfreemap.org/styles/dark'),
+    },
+    raster: {
+      light: env.VITE_TILES_LIGHT_URL?.trim() || null,
+      dark: env.VITE_TILES_DARK_URL?.trim() || null,
+    },
+    attribution:
+      '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> &copy; <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
+    maxZoom: 17,
   },
   routing: {
     car: base(env.VITE_ROUTING_CAR_BASE_URL, 'https://router.project-osrm.org'),

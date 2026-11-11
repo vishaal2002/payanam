@@ -2,7 +2,7 @@
  * The departure window: every route evaluated at every departure hour, from one forecast fetch.
  * Each checkpoint has an hourly forecast, so moving the departure only changes which hour we read.
  */
-import type { HourConditions, PointForecast } from '../api/forecast';
+import type { HourConditions, PointForecast } from '../weather/types';
 import type { Checkpoint, Journey } from './journey';
 import type { RiskLevel, TravelMode } from './modes';
 import { assessForMode, type Assessment, type RoadContext } from './risk';
@@ -85,6 +85,14 @@ export interface Evaluation {
   worst: RiskLevel;
   /** 0-100, higher is more margin. Explains the ranking; does not decide it. */
   margin: number;
+  /** A break taken part-way to let the weather pass (see `pause.ts`). */
+  pause?: Pause;
+}
+
+/** Stop on arrival at checkpoint `atIndex` for `durationS`; everything after it shifts later. */
+export interface Pause {
+  atIndex: number;
+  durationS: number;
 }
 
 export interface Plan {
@@ -99,6 +107,8 @@ export interface Plan {
   /** Which optional layers loaded; the UI says so when one is missing. */
   coverage: { air: boolean; terrain: boolean };
   maxOffset: number;
+  /** "Arrive by": departures that reach the destination later than this don't qualify. */
+  deadlineMs: number | null;
   /** evaluations[journey][offset] */
   evaluations: Evaluation[][];
   recommended: { journeyIndex: number; offset: number };
@@ -147,14 +157,16 @@ export function evaluate(
   plan: Pick<Plan, 'mode' | 'loadLbs' | 'createdMs' | 'anchorMs' | 'journeys' | 'forecasts' | 'assignment'>,
   journeyIndex: number,
   offset: number,
+  pause?: Pause,
 ): Evaluation {
   const journey = plan.journeys[journeyIndex]!;
   const departMs = departureMs(plan, offset);
+  const delayMs = pause ? pause.durationS * 1000 : 0;
   const kmByLevel: Evaluation['kmByLevel'] = [0, 0, 0, 0, 0];
   let unknownKm = 0;
 
   const readings = journey.checkpoints.map((checkpoint, i): Reading => {
-    const etaMs = departMs + checkpoint.elapsedS * 1000;
+    const etaMs = departMs + checkpoint.elapsedS * 1000 + (pause && i > pause.atIndex ? delayMs : 0);
     const forecast = plan.forecasts[plan.assignment.index[journeyIndex]![i]!];
     const conditions = forecast ? conditionsAt(forecast, etaMs) : null;
     const assessment = conditions
@@ -174,13 +186,14 @@ export function evaluate(
     journeyIndex,
     offset,
     departMs,
-    arriveMs: departMs + journey.totalS * 1000,
+    arriveMs: departMs + journey.totalS * 1000 + delayMs,
     readings,
     kmByLevel,
     unknownKm,
     avgLevel,
     worst: significantWorst(kmByLevel, journey.distanceKm),
     margin: marginScore(kmByLevel, knownKm),
+    ...(pause && { pause }),
   };
 }
 
@@ -197,12 +210,30 @@ export function compareEvaluations(a: Evaluation, b: Evaluation, journeys: Journ
   return a.offset - b.offset;
 }
 
+/** With a deadline, leave this much spare so a slow stretch doesn't make you late. */
+export const DEADLINE_SPARE_MS = 15 * 60_000;
+
 /**
  * The earliest departure that reaches the mildest conditions on offer, on the best route at that hour.
  * Waiting has a cost, so a later hour only wins by lowering the worst level met.
+ *
+ * With a deadline ("arrive by"), only departures that arrive in time count, and among the mildest
+ * of those it's the latest one (with some spare): there's no reason to set off earlier than the
+ * weather and the deadline need. If nothing arrives in time, the plan falls back to the usual pick
+ * and the verdict says the deadline can't be met.
  */
-export function recommend(evaluations: Evaluation[][], journeys: Journey[]): { journeyIndex: number; offset: number } {
+export function recommend(evaluations: Evaluation[][], journeys: Journey[], deadlineMs: number | null = null): { journeyIndex: number; offset: number } {
   const all = evaluations.flat();
+  const inTime = deadlineMs === null ? [] : all.filter((e) => e.arriveMs <= deadlineMs);
+  if (deadlineMs !== null && inTime.length) {
+    const mildest = Math.min(...inTime.map((e) => e.worst));
+    const calm = inTime.filter((e) => e.worst === mildest);
+    const spare = calm.filter((e) => e.arriveMs <= deadlineMs - DEADLINE_SPARE_MS);
+    const pool = spare.length ? spare : calm;
+    const latest = Math.max(...pool.map((e) => e.offset));
+    const best = pool.filter((e) => e.offset === latest).sort((a, b) => compareEvaluations(a, b, journeys))[0]!;
+    return { journeyIndex: best.journeyIndex, offset: best.offset };
+  }
   const mildest = Math.min(...all.map((e) => e.worst));
   const candidates = all.filter((e) => e.worst === mildest);
   const earliest = Math.min(...candidates.map((e) => e.offset));
@@ -210,6 +241,11 @@ export function recommend(evaluations: Evaluation[][], journeys: Journey[]): { j
     .filter((e) => e.offset === earliest)
     .sort((a, b) => compareEvaluations(a, b, journeys))[0]!;
   return { journeyIndex: best.journeyIndex, offset: best.offset };
+}
+
+/** Whether a departure (on its best route) gets there by the deadline. True when there's none. */
+export function arrivesInTime(plan: Plan, e: Evaluation): boolean {
+  return plan.deadlineMs === null || e.arriveMs <= plan.deadlineMs;
 }
 
 export function bestRouteAt(plan: Plan, offset: number): number {
@@ -226,6 +262,7 @@ export function buildPlan(input: {
   forecasts: PointForecast[];
   assignment: ForecastAssignment;
   coverage?: Plan['coverage'];
+  deadlineMs?: number | null;
 }): Plan {
   const anchorMs = Math.floor(input.nowMs / HOUR) * HOUR;
   const forecastEnd = Math.min(...input.forecasts.map((f) => f.startMs + f.hours.length * HOUR));
@@ -233,11 +270,12 @@ export function buildPlan(input: {
   const room = Math.floor((forecastEnd - anchorMs - longestS * 1000) / HOUR) - 1;
   const maxOffset = Math.max(0, Math.min(WINDOW_HOURS, room));
 
-  const base = { ...input, coverage: input.coverage ?? { air: false, terrain: false }, createdMs: input.nowMs, anchorMs };
+  const deadlineMs = input.deadlineMs ?? null;
+  const base = { ...input, coverage: input.coverage ?? { air: false, terrain: false }, createdMs: input.nowMs, anchorMs, deadlineMs };
   const evaluations = input.journeys.map((_, j) =>
     Array.from({ length: maxOffset + 1 }, (_, k) => evaluate(base, j, k)),
   );
-  return { ...base, maxOffset, evaluations, recommended: recommend(evaluations, input.journeys) };
+  return { ...base, maxOffset, evaluations, recommended: recommend(evaluations, input.journeys, deadlineMs) };
 }
 
 /** Risk at every checkpoint for every hour of the window: the background of the journey chart. */

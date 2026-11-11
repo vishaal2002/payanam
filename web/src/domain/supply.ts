@@ -25,8 +25,12 @@ export interface Gap {
 
 export interface Supply {
   stops: TimedStop[];
-  /** The supply that matters for this way of travelling. */
-  key: 'fuel' | 'food';
+  /** The supply that matters for this way of travelling: charging, for an electric vehicle. */
+  key: 'fuel' | 'food' | 'ev';
+  /** Electric range on a charge, km (null for fuel and for travel on foot or pedals). */
+  rangeKm: number | null;
+  /** The longest stretch between usable chargers is more than the range allows (with a margin). */
+  beyondRange: boolean;
   /** Key stops shut when you pass. */
   closed: number;
   /** Key stops whose hours say open when you pass. */
@@ -34,8 +38,17 @@ export interface Supply {
   gap: Gap | null;
 }
 
-/** Engines run on fuel (or charge); walkers and cyclists on food and water. */
-export const supplyKey = (mode: ModeId): Supply['key'] => (mode === 'bike' || mode === 'walk' ? 'food' : 'fuel');
+/** Engines run on fuel, electric vehicles on charge; walkers and cyclists on food and water. */
+export const supplyKey = (mode: ModeId, electric = false): Supply['key'] => {
+  if (mode === 'bike' || mode === 'walk') return 'food';
+  return electric ? 'ev' : 'fuel';
+};
+
+/**
+ * Plan to arrive at a charger with this share of the range still in hand: real range drops with
+ * speed, heat, air conditioning and hills, and a charger can be busy or out of order.
+ */
+export const RANGE_MARGIN = 0.8;
 
 const isKey = (s: RoadStop, key: Supply['key']) => s.kind === key || (key === 'fuel' && s.kind === 'ev');
 
@@ -68,6 +81,7 @@ export function supplyFor(
   evaluation: Evaluation,
   stops: (RoadStop & { km: number })[],
   mode: ModeId,
+  evRangeKm: number | null = null,
 ): Supply {
   const journey = plan.journeys[evaluation.journeyIndex]!;
   const timed = stops.map((s): TimedStop => {
@@ -75,17 +89,21 @@ export function supplyFor(
     const local = etaMs + offsetAt(plan, evaluation.journeyIndex, s.km) * 1000;
     return { ...s, etaMs, open: isOpenAt(parseOpeningHours(s.hours), local) };
   });
-  const key = supplyKey(mode);
+  const key = supplyKey(mode, evRangeKm !== null);
   const keyStops = timed.filter((s) => isKey(s, key));
+  const gap = longestGap(keyStops.filter((s) => s.open !== false), journey.distanceKm);
+  const rangeKm = key === 'ev' ? evRangeKm : null;
   return {
     stops: timed,
     key,
+    rangeKm,
+    beyondRange: rangeKm !== null && gap !== null && gap.toKm - gap.fromKm > rangeKm * RANGE_MARGIN,
     closed: keyStops.filter((s) => s.open === false).length,
     confirmedOpen: keyStops.filter((s) => s.open === true).length,
     // Unknown hours count as usable: most Indian stations don't map hours, and most are open late.
-    gap: longestGap(keyStops.filter((s) => s.open !== false), journey.distanceKm),
+    gap,
   };
 }
 
 /** Gaps at least this long make the story ("last open fuel for 84 km"), by key supply, km. */
-export const NOTABLE_GAP_KM: Record<Supply['key'], number> = { fuel: 60, food: 12 };
+export const NOTABLE_GAP_KM: Record<Supply['key'], number> = { fuel: 60, food: 12, ev: 60 };

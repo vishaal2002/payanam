@@ -1,4 +1,4 @@
-import type { HourConditions } from '../api/forecast';
+import type { HourConditions } from '../weather/types';
 import type { ModeThresholds, RiskLevel, TravelMode } from './modes';
 
 export type Factor = 'closure' | 'wind' | 'rain' | 'snow' | 'thunder' | 'visibility' | 'ghat' | 'air' | 'heat' | 'cold' | 'dark' | 'glare';
@@ -75,7 +75,8 @@ export function assess(
   loadLbs?: number,
   road: RoadContext = {},
 ): Assessment {
-  const wind = t.gustWeight ? Math.max(c.windKmh, c.gustKmh * t.gustWeight) : c.windKmh;
+  // No gust forecast (some sources don't have one): sustained wind alone, never an invented gust.
+  const wind = t.gustWeight && c.gustKmh !== null ? Math.max(c.windKmh, c.gustKmh * t.gustWeight) : c.windKmh;
   let windLevel = ascending(wind, t.wind, true);
   let rule: string | null = null;
   if (loadLbs !== undefined) {

@@ -149,7 +149,7 @@ export type StoryEvent = { km: number; ms: number } & (
   | { kind: 'place'; place: PlaceOnRoute }
   | { kind: 'summit'; elevationM: number }
   | { kind: 'weather'; factor: Factor; level: RiskLevel }
-  | { kind: 'supply'; key: Supply['key']; gap: Gap }
+  | { kind: 'supply'; key: Supply['key']; gap: Gap; rangeKm?: number | null }
   | { kind: 'pass'; pass: MountainPass; status: PassStatus }
 );
 
@@ -174,7 +174,7 @@ export function buildStory(
   places: PlaceOnRoute[],
   borders: Border[],
   /** A long stretch with nothing open: told where it starts ("last open fuel for 84 km"). */
-  supplyGap: { key: Supply['key']; gap: Gap } | null = null,
+  supplyGap: { key: Supply['key']; gap: Gap; rangeKm?: number | null } | null = null,
 ): StoryEvent[] {
   const at = (km: number) => e.departMs + elapsedAtKm(j, km) * 1000;
   const events: StoryEvent[] = [{ kind: 'depart', km: 0, ms: e.departMs }];

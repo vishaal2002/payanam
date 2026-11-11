@@ -6,71 +6,93 @@
 @import '@fontsource-variable/noto-sans-tamil';
 @import 'leaflet/dist/leaflet.css';
 
+/*
+ * PAYANAM DESIGN SYSTEM: "Pulli"
+ *
+ * A kolam starts as a grid of dots (pulli) and one unbroken line drawn through them. Payanam reads a
+ * road the same way: checkpoints and hours are the dots, the journey is the line. That's the motif
+ * behind the splash, the loaders, the departure scrubber and the hero.
+ *
+ * Colour: one accent, Neel (indigo), because blue is the one hue the risk scale never uses, so a
+ * selection can't be mistaken for a warning. Milestone yellow is reserved for brand moments (the
+ * mark, daylight, landmarks). Day is a cool sage stone; night is a blue-black drive.
+ *
+ * Shape rule: sheets 24px, blocks 16px, inner tiles 12px, chips 8px, controls are full pills.
+ * Layers (z): map 0 · map chrome 10 · panels and dock 20 · popovers 30 · skip link 40 · splash 50 · grain 60.
+ */
+
 :root {
   color-scheme: light;
-  --bg: #eeece6;
-  --panel: #f9f8f5;
-  --raised: #ffffff;
-  --ink: #16181a;
-  --ink-2: #4a4e52;
-  --ink-3: #7c8085;
-  --line: #dcd8cf;
-  --line-2: #e8e5de;
-  --brand: #1f4fd1;
+  --bg: #e6e8e3;
+  --panel: #f3f4f0;
+  --raised: #fbfbf8;
+  --sunken: #eceee9;
+  --ink: #101315;
+  --ink-2: #434950;
+  --ink-3: #646c73;
+  --line: #d2d6cf;
+  --line-2: #e1e4de;
+  --brand: #2747d4;
   --brand-ink: #ffffff;
-  --focus: #1f4fd1;
-  --shadow: 32 28 18;
+  --focus: #2747d4;
+  --shadow: 28 38 32;
   --milestone: #f2b705;
   --milestone-sh: #2f8a3e;
-  --glass: color-mix(in srgb, var(--panel) 80%, transparent);
-  --glass-edge: rgb(255 255 255 / 0.7);
+  --glass: color-mix(in srgb, var(--panel) 78%, transparent);
+  --glass-edge: rgb(255 255 255 / 0.75);
+  --scrim: 230 232 227;
+  --tile-filter: sepia(0.16) hue-rotate(58deg) saturate(0.75) brightness(1.02);
 
   --risk-0: #2f9a72;
   --risk-1: #d39b12;
   --risk-2: #e2642a;
   --risk-3: #c82539;
   --risk-4: #5a1d70;
-  --risk-x: #bdb9b0;
+  --risk-x: #bcc0b9;
 
   --tone-go: #2f9a72;
   --tone-care: #d39b12;
-  --tone-wait: #1f4fd1;
+  --tone-wait: #2747d4;
   --tone-hold: #c82539;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --bg: #0e1012;
-    --panel: #15181b;
-    --raised: #1c2024;
-    --ink: #eceae4;
-    --ink-2: #b2b4b6;
-    --ink-3: #80858a;
-    --line: #2b3035;
-    --line-2: #22262a;
-    --brand: #6d93ff;
-    --brand-ink: #0b1020;
-    --focus: #8fb0ff;
-    --shadow: 0 0 0;
-    --milestone: #f2b705;
-    --milestone-sh: #3fa34f;
-    --glass: color-mix(in srgb, var(--panel) 76%, transparent);
-    --glass-edge: rgb(255 255 255 / 0.07);
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #0a0c0f;
+  --panel: #101318;
+  --raised: #161a20;
+  --sunken: #0c0f13;
+  --ink: #eef0ec;
+  --ink-2: #a9afb5;
+  --ink-3: #828990;
+  --line: #262b32;
+  --line-2: #1b1f25;
+  --brand: #8196ff;
+  --brand-ink: #0a0f24;
+  --focus: #9aabff;
+  --shadow: 0 2 8;
+  --milestone: #f2b705;
+  --milestone-sh: #3fa34f;
+  --glass: color-mix(in srgb, var(--panel) 74%, transparent);
+  --glass-edge: rgb(255 255 255 / 0.08);
+  --scrim: 10 12 15;
+  --tile-filter: sepia(0.45) hue-rotate(178deg) saturate(1.9) brightness(0.82) contrast(1.06);
 
-    --risk-0: #3fbf8f;
-    --risk-1: #f0b82a;
-    --risk-2: #ff7a3d;
-    --risk-3: #ff4d5e;
-    --risk-4: #b45ad6;
-    --risk-x: #4a4f55;
+  --risk-0: #3fbf8f;
+  --risk-1: #f0b82a;
+  --risk-2: #ff7a3d;
+  --risk-3: #ff4d5e;
+  --risk-4: #b45ad6;
+  --risk-x: #3c424a;
 
-    --tone-go: #3fbf8f;
-    --tone-care: #f0b82a;
-    --tone-wait: #6d93ff;
-    --tone-hold: #ff4d5e;
-  }
+  --tone-go: #3fbf8f;
+  --tone-care: #f0b82a;
+  --tone-wait: #8196ff;
+  --tone-hold: #ff4d5e;
 }
+
+/* Desktop windows that are short (laptops with browser chrome): tighten vertical rhythm. */
+@custom-variant short (@media (min-width: 1024px) and (max-height: 780px));
 
 @theme inline {
   --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
@@ -81,6 +103,7 @@
   --color-bg: var(--bg);
   --color-panel: var(--panel);
   --color-raised: var(--raised);
+  --color-sunken: var(--sunken);
   --color-ink: var(--ink);
   --color-ink-2: var(--ink-2);
   --color-ink-3: var(--ink-3);
@@ -88,22 +111,21 @@
   --color-line-2: var(--line-2);
   --color-brand: var(--brand);
   --color-brand-ink: var(--brand-ink);
+  --color-milestone: var(--milestone);
   --color-risk-0: var(--risk-0);
   --color-risk-1: var(--risk-1);
   --color-risk-2: var(--risk-2);
   --color-risk-3: var(--risk-3);
   --color-risk-4: var(--risk-4);
   --color-risk-x: var(--risk-x);
+
+  --ease-glide: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 html,
 body,
 #root {
-  height: 100%;
-}
-
-html {
-  scroll-behavior: smooth;
+  min-height: 100%;
 }
 
 body {
@@ -112,48 +134,131 @@ body {
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 400ms var(--ease-glide), color 400ms var(--ease-glide);
 }
 
-/* Floating surfaces over the map: blur, a 1px inner edge for refraction, a shadow tinted to the page. */
+/* ---------- Surfaces ---------- */
+
+/* Floating over the map: blur, a 1px inner edge for refraction, a long shadow tinted to the land. */
 @utility glass {
   background: var(--glass);
-  -webkit-backdrop-filter: blur(22px) saturate(1.5);
-  backdrop-filter: blur(22px) saturate(1.5);
+  -webkit-backdrop-filter: blur(24px) saturate(1.6);
+  backdrop-filter: blur(24px) saturate(1.6);
   box-shadow:
     inset 0 0 0 1px var(--glass-edge),
+    inset 0 1px 0 0 rgb(255 255 255 / 0.06),
     0 1px 0 0 rgb(var(--shadow) / 0.04),
-    0 30px 70px -28px rgb(var(--shadow) / 0.45);
+    0 30px 70px -30px rgb(var(--shadow) / 0.5);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .glass {
+    background: var(--panel);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
 
-/* Fine grain over everything, so flat fills don't feel sterile. */
+/* A solid tile inside a sheet: hierarchy from tone, not borders. */
+@utility tile {
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+
+/* Pulli: the kolam dot lattice. Used as a quiet ground under heroes and loaders. */
+@utility pulli {
+  background-image: radial-gradient(circle at center, color-mix(in srgb, var(--ink) 22%, transparent) 1.1px, transparent 1.6px);
+  background-size: 22px 22px;
+}
+
+/* Fine grain over everything, so flat fills don't feel sterile. Fixed, so it never repaints on scroll. */
 body::after {
   content: '';
   position: fixed;
   inset: 0;
-  z-index: 2000;
+  z-index: 60;
   pointer-events: none;
-  opacity: 0.05;
+  opacity: 0.045;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.9 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
+
+/* ---------- Type ---------- */
 
 /* Display: Mona Sans set wide. Width and weight are variable axes, so headlines can settle into place. */
 .display {
   font-family: var(--font-display);
   font-weight: 640;
-  font-stretch: 116%;
-  letter-spacing: -0.035em;
+  font-stretch: 118%;
+  /* Wide letters need less negative tracking than condensed ones, or pairs like "Kn" touch. */
+  letter-spacing: -0.028em;
   text-wrap: balance;
+  font-kerning: normal;
+  font-optical-sizing: auto;
 }
 .display em {
   font-style: italic;
-  font-weight: 380;
+  font-weight: 420;
+  font-stretch: 104%;
+  letter-spacing: -0.022em;
 }
 
+/* Section titles in the plan: wide, tight, with a quieter italic tail. */
+.title {
+  font-family: var(--font-display);
+  font-size: 19px;
+  line-height: 1.15;
+  font-weight: 620;
+  font-stretch: 112%;
+  letter-spacing: -0.025em;
+}
+.title em {
+  font-style: italic;
+  font-weight: 380;
+  font-stretch: 100%;
+  color: var(--ink-3);
+}
+
+/* Small mono labels for figures and axes (not used as section eyebrows). */
+.label {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  color: var(--ink-3);
+}
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Outlined Tamil, used once as the brand's signature in the hero. */
+.tamil-outline {
+  font-family: var(--font-tamil);
+  font-weight: 700;
+  color: transparent;
+  -webkit-text-stroke: 1px color-mix(in srgb, var(--ink) 13%, transparent);
+}
+
+/* ---------- Interaction ---------- */
+
 .press {
-  transition: transform 220ms cubic-bezier(0.32, 0.72, 0, 1), background-color 220ms cubic-bezier(0.32, 0.72, 0, 1), opacity 220ms, box-shadow 300ms cubic-bezier(0.32, 0.72, 0, 1);
+  transition:
+    transform 220ms var(--ease-glide),
+    background-color 220ms var(--ease-glide),
+    color 220ms var(--ease-glide),
+    opacity 220ms,
+    box-shadow 300ms var(--ease-glide);
 }
 .press:active {
   transform: scale(0.97);
+}
+
+/* In the base layer, so a control's own shape (a pill, a circle) wins over the default radius. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+    border-radius: 8px;
+  }
 }
 
 .shimmer {
@@ -164,6 +269,130 @@ body::after {
 @keyframes shimmer {
   from { background-position: 100% 0; }
   to { background-position: -50% 0; }
+}
+
+/* Spotlight edge: a ring of brand light that follows the pointer (position fed in as --mx/--my). */
+.spotlight {
+  position: relative;
+  isolation: isolate;
+}
+.spotlight::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: radial-gradient(160px circle at var(--mx, -200px) var(--my, -200px), var(--brand), transparent 70%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: 0;
+  transition: opacity 300ms var(--ease-glide);
+  pointer-events: none;
+}
+@media (hover: hover) {
+  .spotlight:hover::after {
+    opacity: 1;
+  }
+}
+
+/* Ticket: a boarding-pass stub, punched at both edges on the tear line (--tear from the bottom). */
+.ticket {
+  --notch: 6px;
+  --at: calc(100% - var(--tear, 44px));
+  -webkit-mask:
+    radial-gradient(circle var(--notch) at 0 var(--at), transparent 98%, #000) left / 51% 100% no-repeat,
+    radial-gradient(circle var(--notch) at 100% var(--at), transparent 98%, #000) right / 51% 100% no-repeat;
+  mask:
+    radial-gradient(circle var(--notch) at 0 var(--at), transparent 98%, #000) left / 51% 100% no-repeat,
+    radial-gradient(circle var(--notch) at 100% var(--at), transparent 98%, #000) right / 51% 100% no-repeat;
+}
+
+/* Hide scrollbars on horizontal rails while keeping them scrollable. */
+.rail {
+  scrollbar-width: none;
+}
+.rail::-webkit-scrollbar {
+  display: none;
+}
+
+/* ---------- Map ---------- */
+
+.leaflet-container {
+  background: var(--bg);
+  font-family: var(--font-sans);
+}
+/* Tint the basemap into the brand's own land: cool sage by day, deep neel by night. */
+.leaflet-tile-pane {
+  filter: var(--tile-filter);
+  transition: filter 500ms var(--ease-glide);
+}
+.lw-break {
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--raised);
+  box-shadow: 0 0 0 2px var(--ink), 0 6px 16px -6px rgb(var(--shadow) / 0.6);
+}
+/* A pause sign: two bars. */
+.lw-break span {
+  width: 10px;
+  height: 10px;
+  border-inline: 3px solid var(--ink);
+}
+
+.leaflet-container .leaflet-control-attribution {
+  background: color-mix(in srgb, var(--panel) 72%, transparent);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  color: var(--ink-3);
+  font-size: 9.5px;
+  border-radius: 8px 0 0 0;
+  padding: 1px 8px;
+}
+.leaflet-container .leaflet-control-attribution a {
+  color: var(--ink-2);
+}
+.leaflet-tooltip.lw-tip {
+  background: var(--raised);
+  color: var(--ink);
+  border: 0;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px var(--line), 0 14px 34px -14px rgb(var(--shadow) / 0.55);
+  padding: 7px 10px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.leaflet-tooltip.lw-tip::before {
+  display: none;
+}
+/* Place names pinned to the trip's ends. */
+.leaflet-tooltip.lw-label {
+  background: var(--ink);
+  color: var(--bg);
+  border: 0;
+  border-radius: 999px;
+  padding: 3px 9px;
+  font: 600 11.5px/1.3 var(--font-sans);
+  letter-spacing: -0.005em;
+  box-shadow: 0 8px 20px -8px rgb(var(--shadow) / 0.7);
+}
+.leaflet-tooltip.lw-label::before {
+  display: none;
+}
+
+/* The selected route glows a little into the land under it. */
+.lw-route {
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--ink) 25%, transparent));
+}
+:root[data-theme='dark'] .lw-route {
+  filter: drop-shadow(0 0 7px rgb(255 255 255 / 0.12));
+}
+.lw-alt {
+  transition: stroke-opacity 200ms, stroke-width 200ms;
+}
+.lw-alt:hover {
+  stroke-opacity: 0.85;
 }
 
 /* Route draws itself on, run by run (delay and duration set inline). */
@@ -184,11 +413,12 @@ body::after {
 }
 /* While routing: a marching line between the two ends. */
 .lw-pending {
-  stroke-dasharray: 6 10;
-  animation: lw-march 0.9s linear infinite;
+  stroke-dasharray: 2 12;
+  stroke-linecap: round;
+  animation: lw-march 0.8s linear infinite;
 }
 @keyframes lw-march {
-  to { stroke-dashoffset: -16; }
+  to { stroke-dashoffset: -14; }
 }
 .lw-pulse {
   transform-box: fill-box;
@@ -198,6 +428,66 @@ body::after {
 @keyframes lw-pulse {
   0% { transform: scale(1); opacity: 0.7; }
   100% { transform: scale(3.2); opacity: 0; }
+}
+/* Checkpoint dots: pulli on the road. Only from a zoom where they can be told apart. */
+.leaflet-container:not(.zoom-mid) .lw-cp {
+  display: none;
+}
+
+/* Trip ends: a pulli ring for the start, a milestone for the destination. */
+.lw-end {
+  display: grid;
+  place-items: center;
+}
+.lw-end-start span {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--raised);
+  box-shadow: inset 0 0 0 3.5px var(--ink), 0 6px 14px -4px rgb(0 0 0 / 0.5);
+}
+.lw-end-via span {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--ink-2);
+  box-shadow: 0 0 0 2.5px var(--raised), 0 4px 10px -3px rgb(0 0 0 / 0.5);
+}
+.lw-end-dest span {
+  position: relative;
+  width: 16px;
+  height: 20px;
+  border-radius: 8px 8px 2px 2px;
+  background: linear-gradient(var(--milestone) 0 42%, #f8f7f2 42%);
+  box-shadow: inset 0 0 0 1.5px #16181a, 0 8px 16px -6px rgb(0 0 0 / 0.6);
+  transform-origin: bottom;
+}
+.lw-in.lw-end-dest span {
+  animation: lw-rise 620ms var(--ease-glide) 1.3s both;
+}
+@keyframes lw-rise {
+  from { scale: 1 0; opacity: 0; }
+  to { scale: 1 1; opacity: 1; }
+}
+
+/* Focus: a ring that pulses where the panel is pointing. */
+.lw-focus span {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  border: 2px solid var(--brand);
+  animation: lw-ring 1.4s var(--ease-glide) infinite;
+}
+.lw-focus span:last-child {
+  inset: 9px;
+  border: 0;
+  background: var(--brand);
+  box-shadow: 0 0 0 3px var(--raised);
+  animation: none;
+}
+@keyframes lw-ring {
+  from { scale: 0.4; opacity: 1; }
+  to { scale: 1.4; opacity: 0; }
 }
 
 /* Support stops on the map: small lettered discs, colour by kind. */
@@ -214,6 +504,7 @@ body::after {
 .lw-stop-hospital { background: #c82539; }
 .lw-stop-food { background: #b8610e; }
 .lw-stop-toilets { background: #5f6368; }
+:root[data-theme='dark'] .lw-stop-fuel { background: #3a4048; }
 /* Shut when you'll pass: still shown (it exists), but faded and struck, so the eye skips it. */
 .lw-stop-shut {
   opacity: 0.45;
@@ -225,101 +516,21 @@ body::after {
   display: none;
 }
 
-/* Story landmarks on the map: a milestone-yellow diamond that pops in, staggered along the road. */
+/* Story landmarks: tiny milestones that rise out of the road, one after another. */
 .lw-place span {
   display: block;
-  width: 10px;
-  height: 10px;
-  margin: 2px;
-  rotate: 45deg;
-  border-radius: 2px;
-  background: var(--milestone);
-  box-shadow: 0 0 0 2px var(--raised), 0 4px 10px -3px rgb(0 0 0 / 0.5);
-  animation: lw-pop 520ms cubic-bezier(0.32, 0.72, 0, 1) calc(var(--i, 0) * 70ms) both;
-}
-@keyframes lw-pop {
-  from { scale: 0; opacity: 0; }
-  to { scale: 1; opacity: 1; }
+  width: 9px;
+  height: 11px;
+  margin: 1.5px 2.5px;
+  border-radius: 5px 5px 1.5px 1.5px;
+  background: linear-gradient(var(--milestone) 0 45%, var(--raised) 45%);
+  box-shadow: inset 0 0 0 1.2px var(--ink), 0 4px 10px -3px rgb(0 0 0 / 0.5);
+  transform-origin: bottom;
+  animation: lw-rise 520ms var(--ease-glide) calc(1.4s + var(--i, 0) * 70ms) both;
 }
 
 .lw-wind {
   transition: opacity 300ms ease;
-}
-
-.leaflet-top.leaflet-right {
-  top: 60px;
-}
-/* On phones the planner sheet overlaps the map's bottom edge. */
-@media (max-width: 1023px) {
-  .leaflet-bottom {
-    bottom: 28px;
-  }
-}
-
-/* Spotlight edge: a ring of brand light that follows the pointer (position fed in as --mx/--my). */
-.spotlight {
-  position: relative;
-  isolation: isolate;
-}
-.spotlight::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 1.5px;
-  background: radial-gradient(180px circle at var(--mx, -200px) var(--my, -200px), var(--brand), transparent 70%);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  opacity: 0;
-  transition: opacity 300ms cubic-bezier(0.32, 0.72, 0, 1);
-  pointer-events: none;
-}
-@media (hover: hover) {
-  .spotlight:hover::after {
-    opacity: 1;
-  }
-}
-
-.tnum {
-  font-variant-numeric: tabular-nums;
-}
-
-:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-  border-radius: 6px;
-}
-
-/* Leaflet chrome in our palette */
-.leaflet-container {
-  background: var(--bg);
-  font-family: var(--font-sans);
-}
-.leaflet-control-attribution {
-  background: color-mix(in srgb, var(--panel) 85%, transparent) !important;
-  color: var(--ink-3) !important;
-  font-size: 10px;
-}
-.leaflet-control-attribution a {
-  color: var(--ink-2) !important;
-}
-.leaflet-bar a {
-  background: var(--raised) !important;
-  color: var(--ink) !important;
-  border-color: var(--line) !important;
-}
-.leaflet-tooltip.lw-tip {
-  background: var(--raised);
-  color: var(--ink);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  box-shadow: 0 6px 20px rgb(0 0 0 / 0.12);
-  padding: 6px 9px;
-  font-size: 12px;
-}
-.leaflet-tooltip.lw-tip::before {
-  display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -327,6 +538,15 @@ body::after {
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+/* Phones: the map is fixed behind the sheet, so its attribution rides the sheet's top edge. */
+@media (max-width: 1023px) {
+  .leaflet-control-container .leaflet-bottom.leaflet-right {
+    top: calc(44dvh - 22px);
+    bottom: auto;
   }
 }

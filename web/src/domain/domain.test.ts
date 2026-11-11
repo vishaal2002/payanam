@@ -12,6 +12,7 @@ import { bordersFrom, buildStory, classify, elapsedAtKm, pickPlaces } from './st
 import { longestGap, supplyFor, type TimedStop } from './supply';
 import { bearingGap, isSunGlare, sunEventBetween, sunPosition } from './sun';
 import { verdictFor } from './verdict';
+import { clock } from '../lib/format';
 import { assignForecastPoints, buildPlan, forecastGridFor, marginScore, significantWorst } from './window';
 
 const MPH = 1.609344;
@@ -365,6 +366,26 @@ describe('open when you get there', () => {
     // Only the unmapped pump at km 120 still counts: the gap runs from it to the end.
     expect(supply.gap).toMatchObject({ fromKm: 120, toKm: 300 });
   });
+
+  it('plans an electric trip on chargers alone, and flags a gap past the range', () => {
+    const j = buildJourney(straightRoute(300, 100), MODES.car, 0);
+    const assignment = assignForecastPoints([j], 0.1);
+    const forecasts = forecastAll(assignment.points, Date.UTC(2026, 2, 16), () => ({}));
+    const plan = buildPlan({ mode: MODES.car, loadLbs: 0, nowMs: Date.UTC(2026, 2, 16, 6), journeys: [j], forecasts, assignment });
+    const e = plan.evaluations[0]![0]!;
+    const charger = (id: number, km: number): TimedStop => ({ ...stop(id, km, null), kind: 'ev' });
+    const stops = [stop(1, 40, null), charger(2, 90), stop(3, 150, null), charger(4, 200)];
+    // Fuel counts pumps and chargers alike; electric counts only chargers.
+    expect(supplyFor(plan, e, stops, 'car').gap).toMatchObject({ fromKm: 200, toKm: 300 });
+    const ev = supplyFor(plan, e, stops, 'car', 150);
+    expect(ev.key).toBe('ev');
+    expect(ev.gap).toMatchObject({ fromKm: 90, toKm: 200 });
+    // 110 km between chargers is under 80% of 150 km; under a 120 km range it isn't.
+    expect(ev.beyondRange).toBe(false);
+    expect(supplyFor(plan, e, stops, 'car', 120).beyondRange).toBe(true);
+    // Walking and cycling stay on food and water whatever the range says.
+    expect(supplyFor(plan, e, stops, 'walk', 150).key).toBe('food');
+  });
 });
 
 describe('seasonal passes', () => {
@@ -416,5 +437,35 @@ describe('spending fewer forecast calls', () => {
     expect(assignForecastPoints([long], forecastGridFor(0.1, 900)).points.length).toBeLessThan(
       assignForecastPoints([long], 0.1).points.length,
     );
+  });
+});
+
+describe('arrive by, in words', () => {
+  const nowMs = Date.UTC(2026, 10, 7, 6, 0);
+  const mode = MODES.car;
+  const journeys = [buildJourney(straightRoute(200, 80), mode, 0)];
+  const assignment = assignForecastPoints(journeys, mode.forecastGridDeg);
+  // Torrential rain from 06:00 to 12:00 UTC, calm after.
+  const forecasts = forecastAll(assignment.points, Date.UTC(2026, 10, 7), (h) => (h >= 6 && h < 12 ? { rainMm: 60, code: 65 } : {}));
+  const planBy = (deadlineMs: number | null) => buildPlan({ mode, loadLbs: 0, nowMs, journeys, forecasts, assignment, deadlineMs });
+
+  it('says the deadline is what keeps you in the storm, not that every hour is no-go', () => {
+    const by = Date.UTC(2026, 10, 7, 11, 0);
+    const v = verdictFor(planBy(by), 'metric');
+    expect(v.headline).toBe(`No safe way to make ${clock(by, nowMs)}`);
+    expect(v.detail).toContain(`A calmer window opens at ${clock(Date.UTC(2026, 10, 7, 12, 0), nowMs)}, but it gets in after ${clock(by, nowMs)}`);
+  });
+
+  it('names the latest calm departure that still arrives with time to spare', () => {
+    const by = Date.UTC(2026, 10, 7, 18, 0);
+    const plan = planBy(by);
+    const v = verdictFor(plan, 'metric');
+    const rec = plan.evaluations[0]![plan.recommended.offset]!;
+    expect(v.tone).toBe('wait');
+    expect(rec.worst).toBe(0);
+    // 2.5 h drive: the last calm departure with 15 min spare leaves at 15:00.
+    expect(rec.departMs).toBe(Date.UTC(2026, 10, 7, 15, 0));
+    expect(v.headline).toBe(`Leave by ${clock(rec.departMs, nowMs)}`);
+    expect(v.detail).toContain(`before ${clock(by, nowMs)}`);
   });
 });

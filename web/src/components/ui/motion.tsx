@@ -42,7 +42,12 @@ export function TiltSurface({ children, className = '', max = 5 }: Readonly<{ ch
  * Words settle into place along Mona Sans' width axis: they arrive condensed and blurred, and
  * widen as they land. One-shot, per `key`.
  */
-export function KineticWords({ text, className = '', delay = 0 }: Readonly<{ text: string; className?: string; delay?: number }>) {
+export function KineticWords({
+  text,
+  className = '',
+  delay = 0,
+  stretch = 118,
+}: Readonly<{ text: string; className?: string; delay?: number; /** Width the words land at, % (match the surrounding style). */ stretch?: number }>) {
   const reduce = useReducedMotion();
   const words = text.split(' ');
   return (
@@ -53,7 +58,7 @@ export function KineticWords({ text, className = '', delay = 0 }: Readonly<{ tex
           aria-hidden
           className="inline-block whitespace-pre"
           initial={reduce ? false : { opacity: 0, y: '0.35em', filter: 'blur(6px)', fontStretch: '75%' }}
-          animate={{ opacity: 1, y: '0em', filter: 'blur(0px)', fontStretch: '116%' }}
+          animate={{ opacity: 1, y: '0em', filter: 'blur(0px)', fontStretch: `${stretch}%` }}
           transition={{ type: 'spring', stiffness: 120, damping: 18, delay: delay + i * 0.07 }}
         >
           {w}

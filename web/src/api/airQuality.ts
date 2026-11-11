@@ -1,5 +1,6 @@
 import { config } from '../config/env';
 import { getJson } from '../lib/http';
+import { viaOpenMeteo } from '../weather';
 
 /** Indian National AQI sub-index breakpoints: concentration (µg/m³) to index. */
 const PM25: [number, number, number, number][] = [
@@ -67,11 +68,11 @@ export async function fetchAirQuality(
       timeformat: 'unixtime',
       forecast_days: '5',
     });
-    const data = await getJson<AqLocation | AqLocation[]>(`${config.airQualityBaseUrl}/air-quality?${params}`, {
+    const data = await viaOpenMeteo(batch.length, () => getJson<AqLocation | AqLocation[]>(`${config.airQualityBaseUrl}/air-quality?${params}`, {
       service: 'Air quality',
       signal,
       timeoutMs: 25_000,
-    });
+    }));
     for (const loc of Array.isArray(data) ? data : [data]) {
       const m = new Map<number, number | null>();
       loc.hourly.time.forEach((t, j) => m.set(t * 1000, indianAqi(loc.hourly.pm2_5[j] ?? null, loc.hourly.pm10[j] ?? null)));

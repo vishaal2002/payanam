@@ -1,7 +1,9 @@
-import { CrosshairSimpleIcon, MapPinIcon, SpinnerGapIcon, XIcon } from '@phosphor-icons/react';
+import { CrosshairSimpleIcon, MapPinIcon, MapPinSimpleIcon, SpinnerGapIcon, XIcon } from '@phosphor-icons/react';
+import { motion, useReducedMotion } from 'motion/react';
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { formatPlace, type Place } from '../../api/places';
 import { usePlaceSearch } from '../../hooks/usePlaceSearch';
+import { sfx } from '../../sound';
 
 interface PlaceFieldProps {
   label: string;
@@ -16,10 +18,27 @@ interface PlaceFieldProps {
   stacked?: boolean;
   /** Replaces the pin icon (e.g. the route dots in a stacked group). */
   marker?: ReactNode;
+  /** Right padding of a stacked row (room for a control floating over it). */
+  inset?: string;
 }
 
-export function PlaceField({ label, placeholder, value, onChange, near, canLocate, error, stacked, marker }: Readonly<PlaceFieldProps>) {
+/** The part of a suggestion that matches what was typed, set in ink; the rest stays quiet. */
+function Highlight({ text, query }: Readonly<{ text: string; query: string }>) {
+  const q = query.trim();
+  const i = q ? text.toLowerCase().indexOf(q.toLowerCase()) : -1;
+  if (i < 0) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, i)}
+      <mark className="bg-transparent font-semibold text-ink">{text.slice(i, i + q.length)}</mark>
+      {text.slice(i + q.length)}
+    </>
+  );
+}
+
+export function PlaceField({ label, placeholder, value, onChange, near, canLocate, error, stacked, marker, inset = 'pr-14' }: Readonly<PlaceFieldProps>) {
   const id = useId();
+  const reduce = useReducedMotion();
   const listId = `${id}-list`;
   const inputRef = useRef<HTMLInputElement>(null);
   const [text, setText] = useState('');
@@ -33,6 +52,7 @@ export function PlaceField({ label, placeholder, value, onChange, near, canLocat
   const open = editing && text.trim().length >= 2;
 
   const choose = (p: Place) => {
+    sfx.select();
     onChange(p);
     setEditing(false);
     setText('');
@@ -89,7 +109,7 @@ export function PlaceField({ label, placeholder, value, onChange, near, canLocat
       <div
         className={
           stacked
-            ? 'flex items-center gap-3 pl-3.5 pr-14'
+            ? `flex items-center gap-3 rounded-[14px] pl-3.5 transition-shadow focus-within:shadow-[inset_0_0_0_2px_var(--focus)] ${inset}`
             : `flex items-center gap-2 rounded-xl border bg-raised px-3 transition-colors focus-within:border-brand ${
                 message ? 'border-risk-3' : 'border-line'
               }`
@@ -117,7 +137,7 @@ export function PlaceField({ label, placeholder, value, onChange, near, canLocat
           onFocus={(e) => e.currentTarget.select()}
           onBlur={() => setTimeout(() => setEditing(false), 120)}
           onKeyDown={onKeyDown}
-          className={`${stacked ? 'h-[52px]' : 'h-11'} min-w-0 flex-1 bg-transparent text-[15px] text-ink outline-none placeholder:text-ink-3`}
+          className={`${stacked ? 'h-[54px] focus-visible:outline-none' : 'h-11'} min-w-0 flex-1 bg-transparent text-[15.5px] font-medium tracking-[-0.01em] text-ink outline-none placeholder:font-normal placeholder:text-ink-3`}
         />
         {status === 'loading' && open && <SpinnerGapIcon size={16} className="animate-spin text-ink-3" aria-hidden />}
         {value && !editing && (
@@ -149,11 +169,14 @@ export function PlaceField({ label, placeholder, value, onChange, near, canLocat
       {message && <p className={`text-xs text-risk-3 ${stacked ? 'px-3.5 pb-2 pl-9' : 'mt-1'}`}>{message}</p>}
 
       {open && (
-        <ul
+        <motion.ul
           id={listId}
           role="listbox"
           aria-label={`${label} suggestions`}
-          className="absolute z-[1000] mt-1 max-h-72 w-full overflow-auto rounded-2xl border border-line bg-raised p-1.5 shadow-[0_24px_60px_-20px_rgb(var(--shadow)/0.45)]"
+          initial={reduce ? false : { opacity: 0, y: -6, scale: 0.98 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ type: 'spring', stiffness: 500, damping: 36 }}
+          className="absolute left-0 top-full z-30 mt-2 max-h-80 w-full min-w-[300px] origin-top overflow-auto rounded-[18px] bg-raised p-1.5 shadow-[inset_0_0_0_1px_var(--line),0_28px_60px_-24px_rgb(var(--shadow)/0.55)]"
         >
           {results.map((p, i) => (
             <li
@@ -166,22 +189,36 @@ export function PlaceField({ label, placeholder, value, onChange, near, canLocat
                 choose(p);
               }}
               onMouseEnter={() => setActive(i)}
-              className={`cursor-pointer rounded-lg px-3 py-2 ${i === active ? 'bg-line-2' : ''}`}
+              className={`flex cursor-pointer items-center gap-3 rounded-[12px] px-2.5 py-2 transition-colors ${i === active ? 'bg-sunken' : ''}`}
             >
-              <div className="text-sm text-ink">{p.name}</div>
-              {p.detail && <div className="truncate text-xs text-ink-3">{p.detail}</div>}
+              <span className={`grid size-8 shrink-0 place-items-center rounded-[10px] ${i === active ? 'bg-ink text-bg' : 'bg-sunken text-ink-2'}`}>
+                <MapPinSimpleIcon size={15} weight={i === active ? 'fill' : 'regular'} />
+              </span>
+              <span className="min-w-0">
+                <span className="block truncate text-sm text-ink-2">
+                  <Highlight text={p.name} query={text} />
+                </span>
+                {p.detail && <span className="block truncate text-xs text-ink-3">{p.detail}</span>}
+              </span>
             </li>
           ))}
           {status === 'done' && results.length === 0 && (
-            <li className="px-3 py-2 text-sm text-ink-3">No places match “{text.trim()}”.</li>
+            <li className="px-3 py-3 text-sm text-ink-3">No places match “{text.trim()}”. Try a town or city name.</li>
           )}
           {status === 'error' && (
-            <li className="px-3 py-2 text-sm text-risk-3">Place search is unavailable right now.</li>
+            <li className="px-3 py-3 text-sm text-risk-3">Place search is unavailable right now. Try again in a moment.</li>
           )}
           {status === 'loading' && results.length === 0 && (
-            <li className="px-3 py-2 text-sm text-ink-3">Searching…</li>
+            <li className="space-y-2 px-2.5 py-2" aria-label="Searching">
+              {[0, 1, 2].map((k) => (
+                <span key={k} className="flex items-center gap-3">
+                  <span className="shimmer size-8 rounded-[10px]" />
+                  <span className="shimmer h-3 rounded" style={{ width: `${62 - k * 14}%` }} />
+                </span>
+              ))}
+            </li>
           )}
-        </ul>
+        </motion.ul>
       )}
     </div>
   );

@@ -6,6 +6,7 @@ import { FACTOR_LABEL } from '../../domain/verdict';
 import type { Evaluation, Plan } from '../../domain/window';
 import { clockParts, type UnitSystem } from '../../lib/format';
 import { riskVar } from '../../lib/riskStyle';
+import type { MapFocus } from '../map/RouteMap';
 
 interface MilestonesProps {
   plan: Plan;
@@ -13,6 +14,7 @@ interface MilestonesProps {
   destination: string;
   lens: Lens;
   units: UnitSystem;
+  onFocus: (at: MapFocus | null) => void;
 }
 
 /** "NH48" -> "NH 48" with the cap colour Indian milestones use for that class of road. */
@@ -27,7 +29,7 @@ function roadStyle(ref: string): { label: string; cap: string; capInk: string } 
 
 const KM_MI = 0.621371;
 
-export function Milestones({ plan, evaluation, destination, lens, units }: Readonly<MilestonesProps>) {
+export function Milestones({ plan, evaluation, destination, lens, units, onFocus }: Readonly<MilestonesProps>) {
   const reduce = useReducedMotion();
   const journey = plan.journeys[evaluation.journeyIndex]!;
   const place = destination.toUpperCase().slice(0, 12);
@@ -38,11 +40,13 @@ export function Milestones({ plan, evaluation, destination, lens, units }: Reado
 
   return (
     <section>
-      <h3 className="mb-2.5 flex items-baseline justify-between text-[15px] font-semibold tracking-[-0.01em] text-ink">
-        Milestones
-        <span className="text-xs font-normal text-ink-3">Scroll the road</span>
+      <h3 className="mb-3 flex items-baseline justify-between gap-3">
+        <span className="title text-ink">
+          Milestones <em>you’ll pass</em>
+        </span>
+        <span className="text-xs text-ink-3">Scroll the road</span>
       </h3>
-      <ol className="flex snap-x snap-mandatory scroll-px-1 gap-3 overflow-x-auto px-1 pb-3 pt-1 [scrollbar-width:thin]">
+      <ol className="rail -mx-4 flex snap-x snap-mandatory scroll-px-4 gap-3 overflow-x-auto px-4 pb-3 pt-1 sm:-mx-5 sm:scroll-px-5 sm:px-5">
         {items.map((it, i) => {
           if (it.kind === 'stop') {
             const rest = it.s.kind === 'rest';
@@ -68,6 +72,9 @@ export function Milestones({ plan, evaluation, destination, lens, units }: Reado
             <motion.li
               key={`c${i}`}
               className="w-[96px] shrink-0 snap-start"
+              onMouseEnter={() => onFocus({ lat: r.checkpoint.lat, lng: r.checkpoint.lng })}
+              onMouseLeave={() => onFocus(null)}
+              whileHover={reduce ? undefined : { y: -4 }}
               initial={reduce ? false : { opacity: 0, y: 12 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true, amount: 0.4 }}

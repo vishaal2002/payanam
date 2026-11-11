@@ -3,6 +3,7 @@ import { RISK_LEVELS } from '../../domain/modes';
 import { bestRouteAt, type Plan } from '../../domain/window';
 import { distance, duration, type UnitSystem } from '../../lib/format';
 import { riskVar } from '../../lib/riskStyle';
+import { sfx } from '../../sound';
 
 const routeLetter = (engineRank: number) => String.fromCharCode(65 + engineRank);
 
@@ -27,7 +28,9 @@ export function RouteList({ plan, offset, journeyIndex, onSelect, units }: Reado
 
   return (
     <section>
-      <h3 className="mb-2.5 text-[15px] font-semibold tracking-[-0.01em] text-ink">Which way</h3>
+      <h3 className="title mb-3 text-ink">
+        Which <em>way</em>
+      </h3>
       <ul className="space-y-2" role="radiogroup" aria-label="Routes">
         {plan.journeys.map((j, i) => {
           const e = plan.evaluations[i]![offset]!;
@@ -39,12 +42,15 @@ export function RouteList({ plan, offset, journeyIndex, onSelect, units }: Reado
                 type="button"
                 role="radio"
                 aria-checked={selected}
-                onClick={() => onSelect(i)}
+                onClick={() => {
+                  sfx.tap();
+                  onSelect(i);
+                }}
                 onPointerMove={spotlight}
                 className={`spotlight press w-full rounded-[18px] p-3.5 text-left hover:-translate-y-px ${
                   selected
-                    ? 'bg-raised shadow-[inset_0_0_0_1.5px_var(--ink),0_14px_30px_-20px_rgb(var(--shadow)/0.6)]'
-                    : 'bg-raised/60 shadow-[inset_0_0_0_1px_var(--line-2)] hover:bg-raised'
+                    ? 'bg-raised shadow-[inset_0_0_0_2px_var(--ink),0_16px_30px_-22px_rgb(var(--shadow)/0.7)]'
+                    : 'bg-raised/55 shadow-[inset_0_0_0_1px_var(--line-2)] hover:bg-raised'
                 }`}
               >
                 <div className="flex items-center gap-3">
@@ -84,7 +90,7 @@ export function RouteList({ plan, offset, journeyIndex, onSelect, units }: Reado
 function RiskBar({ kmByLevel, unknownKm }: { kmByLevel: readonly number[]; unknownKm: number }) {
   const total = kmByLevel.reduce((a, b) => a + b, 0) + unknownKm || 1;
   return (
-    <div className="mt-3 flex h-[5px] gap-[2px] overflow-hidden rounded-full" aria-hidden>
+    <div className="mt-3 flex h-[6px] gap-[2px] overflow-hidden rounded-full" aria-hidden>
       {kmByLevel.map((km, level) =>
         km > 0 ? (
           <div key={level} className="rounded-full" style={{ width: `${(km / total) * 100}%`, background: riskVar(level as 0) }} />

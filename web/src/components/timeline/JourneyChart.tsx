@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { RISK_LEVELS } from '../../domain/modes';
-import { riskField, type Plan } from '../../domain/window';
+import { evaluate, riskField, type Pause, type Plan } from '../../domain/window';
 import { useColorScheme } from '../../hooks/useColorScheme';
 import { clock, dayLabel, distance, hourLabel, type UnitSystem } from '../../lib/format';
 import { mixHex, resolveRiskColors, RISK_INTENSITY } from '../../lib/riskStyle';
@@ -11,6 +11,8 @@ interface JourneyChartProps {
   offset: number;
   onOffset: (offset: number) => void;
   units: UnitSystem;
+  /** A suggested break being shown: the line pauses there, and everything after it runs later. */
+  pause?: Pause | null;
 }
 
 const HOUR = 3_600_000;
@@ -20,7 +22,7 @@ const PAD = { l: 56, r: 12, t: 10, b: 26 };
  * Time-distance view. Each cell is the forecast risk at a checkpoint for an hour; the line is
  * where you'll be. Dragging the line moves the departure.
  */
-export function JourneyChart({ plan, journeyIndex, offset, onOffset, units }: JourneyChartProps) {
+export function JourneyChart({ plan, journeyIndex, offset, onOffset, units, pause = null }: JourneyChartProps) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -43,13 +45,18 @@ export function JourneyChart({ plan, journeyIndex, offset, onOffset, units }: Jo
   );
 
   /** Where you are (hours from anchor, km) for a departure offset, stops included. */
-  const trajectory = (k: number) => {
+  const trajectory = (k: number, brk: Pause | null = null) => {
     const dep = (k === 0 ? plan.createdMs - plan.anchorMs : k * HOUR) / HOUR;
-    const pts = cps.map((cp) => ({ t: dep + cp.elapsedS / 3600, km: cp.km }));
+    const at = brk ? cps[brk.atIndex]! : null;
+    // After the break, everything runs later by its length.
+    const late = (km: number, elapsedS: number) => (at && (km > at.km || (km === at.km && elapsedS > at.elapsedS)) ? brk!.durationS / 3600 : 0);
+    const pts = cps.map((cp) => ({ t: dep + cp.elapsedS / 3600 + late(cp.km, cp.elapsedS), km: cp.km }));
+    if (at) pts.push({ t: dep + (at.elapsedS + brk!.durationS) / 3600, km: at.km });
     for (const s of journey.stops) {
-      pts.push({ t: dep + s.startS / 3600, km: s.km }, { t: dep + (s.startS + s.durationS) / 3600, km: s.km });
+      const d = at && s.km > at.km ? brk!.durationS / 3600 : 0;
+      pts.push({ t: dep + s.startS / 3600 + d, km: s.km }, { t: dep + (s.startS + s.durationS) / 3600 + d, km: s.km });
     }
-    return pts.sort((a, b) => a.t - b.t);
+    return pts.sort((a, b) => a.t - b.t || a.km - b.km);
   };
 
   useEffect(() => {
@@ -148,8 +155,8 @@ export function JourneyChart({ plan, journeyIndex, offset, onOffset, units }: Jo
     ctx.stroke();
     ctx.setLineDash([]);
 
-    const drawPath = (k: number, style: string, width: number, dash: number[] = []) => {
-      const pts = trajectory(k);
+    const drawPath = (k: number, style: string, width: number, dash: number[] = [], brk: Pause | null = null) => {
+      const pts = trajectory(k, brk);
       ctx.strokeStyle = style;
       ctx.lineWidth = width;
       ctx.setLineDash(dash);
@@ -162,15 +169,35 @@ export function JourneyChart({ plan, journeyIndex, offset, onOffset, units }: Jo
 
     const rec = plan.recommended;
     if (rec.journeyIndex === journeyIndex && rec.offset !== offset) drawPath(rec.offset, brand, 1.5, [4, 4]);
-    drawPath(offset, scheme === 'dark' ? '#000' : '#fff', 5);
-    drawPath(offset, ink, 2.5);
+    // With a break shown: the straight-through line stays as a faint guide.
+    if (pause) drawPath(offset, ink, 1.2, [2, 4]);
+    drawPath(offset, scheme === 'dark' ? '#000' : '#fff', 5, [], pause);
+    drawPath(offset, ink, 2.5, [], pause);
+
+    // "Arrive by": a line at the deadline, and a flag where the road ends.
+    if (plan.deadlineMs !== null) {
+      const tx = xOf((plan.deadlineMs - plan.anchorMs) / HOUR);
+      if (tx >= PAD.l && tx <= size.w - PAD.r) {
+        ctx.strokeStyle = colors[3];
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(tx, PAD.t);
+        ctx.lineTo(tx, size.h - PAD.b);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = colors[3];
+        ctx.font = '600 10px ui-monospace, monospace';
+        ctx.textAlign = tx > size.w - 90 ? 'right' : 'left';
+        ctx.fillText(`by ${clock(plan.deadlineMs, plan.createdMs)}`, tx + (ctx.textAlign === 'right' ? -4 : 4), PAD.t + 10);
+      }
+    }
 
     // Checkpoint dots coloured by what you meet
-    const e = plan.evaluations[journeyIndex]![offset]!;
-    const dep = (offset === 0 ? plan.createdMs - plan.anchorMs : offset * HOUR) / HOUR;
+    const e = pause ? evaluate(plan, journeyIndex, offset, pause) : plan.evaluations[journeyIndex]![offset]!;
     e.readings.forEach((r) => {
       ctx.beginPath();
-      ctx.arc(xOf(dep + r.checkpoint.elapsedS / 3600), yOf(r.checkpoint.km), 3, 0, Math.PI * 2);
+      ctx.arc(xOf((r.etaMs - plan.anchorMs) / HOUR), yOf(r.checkpoint.km), 3, 0, Math.PI * 2);
       ctx.fillStyle = colors[r.assessment?.level ?? 'x'];
       ctx.fill();
       ctx.lineWidth = 1;
@@ -178,7 +205,7 @@ export function JourneyChart({ plan, journeyIndex, offset, onOffset, units }: Jo
       ctx.stroke();
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- trajectory/xOf/yOf derive from these
-  }, [size, field, rowEdges, offset, journeyIndex, plan, scheme, units, hours, total]);
+  }, [size, field, rowEdges, offset, journeyIndex, plan, scheme, units, hours, total, pause]);
 
   const pick = (ev: PointerEvent<HTMLCanvasElement>) => {
     const rect = ev.currentTarget.getBoundingClientRect();

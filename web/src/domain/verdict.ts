@@ -2,7 +2,7 @@ import { clock, distance, duration, type UnitSystem } from '../lib/format';
 import { RISK_LEVELS, type RiskLevel } from './modes';
 import { PASS_BY_ID } from './passes';
 import type { Factor } from './risk';
-import { bestRouteAt, type Evaluation, type Plan, type Reading } from './window';
+import { bestRouteAt, recommend, type Evaluation, type Plan, type Reading } from './window';
 
 export type VerdictTone = 'go' | 'care' | 'wait' | 'hold';
 
@@ -64,6 +64,7 @@ export function verdictFor(plan: Plan, units: UnitSystem): Verdict {
         detail: `Every route crosses ${pass.name}, which is ${pass.season}. Waiting hours won't help; check BRO for the opening date or plan another way.`,
       };
     }
+    if (plan.deadlineMs !== null) return deadlineVerdict(plan, rec, units);
     const s = worstStretch(rec);
     return {
       tone: 'hold',
@@ -73,6 +74,8 @@ export function verdictFor(plan: Plan, units: UnitSystem): Verdict {
       }. Check back later; the forecast updates hourly.`,
     };
   }
+
+  if (plan.deadlineMs !== null) return deadlineVerdict(plan, rec, units);
 
   if (offset === 0) {
     if (rec.worst === 0) {
@@ -100,5 +103,48 @@ export function verdictFor(plan: Plan, units: UnitSystem): Verdict {
     detail: s
       ? `Leaving now meets ${levelWord(now.worst)} ${s.factor} ${into(s.first.checkpoint.km, units)}. Waiting ${wait} brings the worst down to ${levelWord(rec.worst)}.`
       : `Waiting ${wait} brings the worst down to ${levelWord(rec.worst)}.`,
+  };
+}
+
+/** "Arrive by": when to leave so the deadline holds, what the road is like then, and what it costs. */
+function deadlineVerdict(plan: Plan, rec: Evaluation, units: UnitSystem): Verdict {
+  const deadline = plan.deadlineMs!;
+  const now = plan.createdMs;
+  const by = clock(deadline, now);
+  const s = worstStretch(rec);
+  const road = s
+    ? ` Expect ${distance(s.km, units)} of ${levelWord(rec.worst)} ${s.factor} ${into(s.first.checkpoint.km, units, 'from ')}, around ${clock(s.first.etaMs, now)}.`
+    : ' Low risk the whole way at the times you’ll be there.';
+
+  if (rec.arriveMs > deadline) {
+    const soonest = Math.min(...plan.evaluations.map((row) => row[0]!.arriveMs));
+    return {
+      tone: 'hold',
+      headline: `You can’t make ${by}`,
+      detail: `Leaving now, the soonest you’d arrive is about ${clock(soonest, now)}.${road}`,
+    };
+  }
+
+  const spare = duration((deadline - rec.arriveMs) / 1000);
+  // The pick with no deadline: is the deadline what's keeping you in worse weather?
+  const open = recommend(plan.evaluations, plan.journeys);
+  const free = plan.evaluations[open.journeyIndex]![open.offset]!;
+  const calmerLater = free.worst < rec.worst && free.arriveMs > deadline
+    ? ` A calmer window opens at ${clock(free.departMs, now)}, but it gets in after ${by}.`
+    : '';
+  if (rec.worst === 4) {
+    return {
+      tone: 'hold',
+      headline: `No safe way to make ${by}`,
+      detail: `Every departure that gets there by ${by} meets no-go conditions${s ? `, mainly ${s.factor}` : ''}.${calmerLater}`,
+    };
+  }
+  let tone: VerdictTone = 'care';
+  if (rec.offset > 0) tone = 'wait';
+  else if (rec.worst === 0) tone = 'go';
+  return {
+    tone,
+    headline: rec.offset === 0 ? `Leave now to arrive by ${by}` : `Leave by ${clock(rec.departMs, now)}`,
+    detail: `You’d arrive about ${clock(rec.arriveMs, now)}, ${spare} before ${by}.${road}${calmerLater}`,
   };
 }

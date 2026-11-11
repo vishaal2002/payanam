@@ -5,16 +5,19 @@ import { fetchForecasts } from '../api/forecast';
 import { fetchRoutes } from '../api/routing';
 import { buildJourney, haversineKm, withGrades } from '../domain/journey';
 import { MODES } from '../domain/modes';
-import { assignForecastPoints, buildPlan, forecastDaysNeeded, forecastGridFor, type Plan } from '../domain/window';
+import { assignForecastPoints, buildPlan, forecastDaysNeeded, forecastGridFor, recommend, type Plan } from '../domain/window';
 import { ApiError, isAbort } from '../lib/http';
+import { loadSaved } from '../lib/offline';
 import type { TripRequest } from '../lib/trip';
+import { seedStops } from './useStops';
 
 export type PlanStage = 'routes' | 'forecast';
 
 export type PlanState =
   | { status: 'idle' }
   | { status: 'loading'; stage: PlanStage; trip: TripRequest }
-  | { status: 'ready'; plan: Plan; trip: TripRequest }
+  /** `savedMs`: this is a copy saved for offline use, read at that time, not a fresh plan. */
+  | { status: 'ready'; plan: Plan; trip: TripRequest; savedMs?: number }
   | { status: 'error'; message: string; retryable: boolean; trip: TripRequest };
 
 /** Plans longer than this are outside what the hourly forecast can usefully cover. */
@@ -30,7 +33,7 @@ export async function computePlan(
   if (straight < 0.3) throw new ApiError('Planner', 'client', 'Start and destination are the same place.');
 
   onStage('routes');
-  const raw = await fetchRoutes(mode.profile, trip.from, trip.to, signal);
+  const raw = await fetchRoutes(mode.profile, [trip.from, ...(trip.via ?? []), trip.to], signal);
   let journeys = raw.slice(0, 3).map((r, i) => buildJourney(r, mode, i));
   const longest = Math.max(...journeys.map((j) => j.totalS));
   if (longest > MAX_TRIP_S) {
@@ -76,6 +79,7 @@ export async function computePlan(
     forecasts,
     assignment,
     coverage: { air: Boolean(air), terrain: Boolean(elevations) },
+    deadlineMs: trip.arriveBy ?? null,
   });
 }
 
@@ -88,12 +92,24 @@ export function usePlan() {
     const ctrl = new AbortController();
     controller.current = ctrl;
     setState({ status: 'loading', stage: 'routes', trip });
+    // No connection, and this trip was saved: open the saved copy (it says when it was read).
+    const saved = async () => {
+      const s = await loadSaved(trip);
+      if (!s || ctrl.signal.aborted) return false;
+      if (s.stops) seedStops(s.plan.createdMs, s.stops.journeyId, s.stops.list);
+      const deadlineMs = trip.arriveBy ?? null;
+      const plan = { ...s.plan, deadlineMs, recommended: recommend(s.plan.evaluations, s.plan.journeys, deadlineMs) };
+      setState({ status: 'ready', plan, trip, savedMs: s.savedMs });
+      return true;
+    };
+    if (!navigator.onLine && (await saved())) return;
     try {
       const plan = await computePlan(trip, (stage) => setState({ status: 'loading', stage, trip }), ctrl.signal);
       if (!ctrl.signal.aborted) setState({ status: 'ready', plan, trip });
     } catch (err) {
       if (isAbort(err) || ctrl.signal.aborted) return;
       const api = err instanceof ApiError ? err : null;
+      if ((api?.kind === 'network' || api?.kind === 'timeout') && (await saved())) return;
       // The free services limit each connection per hour; say so in plain words rather than relaying the raw reply.
       const busy = api?.kind === 'rate_limited'
         ? `The free ${api.service.toLowerCase()} service has hit its hourly limit for your connection. It resets within the hour; try again in a few minutes.`

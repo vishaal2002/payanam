@@ -1,6 +1,7 @@
-import { LinkSimpleIcon } from '@phosphor-icons/react';
 import { motion, useReducedMotion } from 'motion/react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { MapFocus } from '../map/RouteMap';
+import { ForecastProvenance } from './ForecastProvenance';
 import type { Lens } from '../../domain/lenses';
 import type { Supply } from '../../domain/supply';
 import type { Verdict } from '../../domain/verdict';
@@ -14,6 +15,8 @@ import { DepartureStrip } from '../timeline/DepartureStrip';
 import { AlongTheWay } from '../trip/AlongTheWay';
 import { Milestones } from '../trip/Milestones';
 import { PassAlert } from '../trip/PassAlert';
+import { PauseCard } from '../trip/PauseCard';
+import type { PauseAdvice } from '../../domain/pause';
 import { RouteLedger } from '../trip/RouteLedger';
 import { RouteList } from '../trip/RouteList';
 import { VerdictCard } from '../trip/VerdictCard';
@@ -36,6 +39,15 @@ export interface PlanPanelsProps {
   units: UnitSystem;
   /** The time-distance chart, shown inline on phones (it docks beside the map on desktop). */
   inlineChart: ReactNode | null;
+  /** Desktop: the departure scrubber lives in the map's dock, so the panel skips it. */
+  docked: boolean;
+  /** Point the map at a place the panel is talking about. */
+  onFocus: (at: MapFocus | null) => void;
+  /** Re-read the forecast (bypassing the cache) for the same trip. */
+  onRefresh: () => void;
+  /** The suggested break shown on the map and timeline, if any, and the switch for it. */
+  shownBreak: PauseAdvice | null;
+  onShowBreak: (advice: PauseAdvice | null) => void;
 }
 
 const SECTIONS = [
@@ -47,6 +59,7 @@ const SECTIONS = [
   { id: 'stones', label: 'Milestones' },
 ] as const;
 type SectionId = (typeof SECTIONS)[number]['id'];
+type Section = (typeof SECTIONS)[number];
 
 /**
  * Everything about a ready plan, in reading order. Loaded on demand (it isn't needed on the first
@@ -54,11 +67,12 @@ type SectionId = (typeof SECTIONS)[number]['id'];
  */
 export default function PlanPanels(p: Readonly<PlanPanelsProps>) {
   const { plan, evaluation, units } = p;
-  const active = useActiveSection(plan.createdMs);
+  const sections = p.docked ? SECTIONS.filter((s) => s.id !== 'when') : SECTIONS;
+  const active = useActiveSection(plan.createdMs, sections);
 
   return (
     <div>
-      <SectionNav active={active} />
+      <SectionNav active={active} sections={sections} />
       <motion.div key={plan.createdMs} variants={stagger} initial="hidden" animate="show" className="space-y-6 pt-1">
         <Section id="verdict">
           <div className="space-y-3">
@@ -69,15 +83,29 @@ export default function PlanPanels(p: Readonly<PlanPanelsProps>) {
               selected={evaluation}
               isRecommended={p.offset === plan.recommended.offset && p.journeyIndex === plan.recommended.journeyIndex}
               onReset={p.onReset}
+              destination={p.trip?.to.name ?? ''}
             />
+            <PauseCard
+              plan={plan}
+              evaluation={evaluation}
+              supply={p.supply}
+              units={units}
+              destination={p.trip?.to.name ?? ''}
+              onFocus={p.onFocus}
+              shown={p.shownBreak !== null}
+              onShow={p.onShowBreak}
+            />
+            <ForecastProvenance plan={plan} onRefresh={p.onRefresh} />
           </div>
         </Section>
-        <Section id="when">
-          <div className="space-y-3">
-            <DepartureStrip plan={plan} journeyIndex={p.journeyIndex} offset={p.offset} onOffset={p.onOffset} />
-            {p.inlineChart && <div className="h-[300px] rounded-[22px] bg-raised p-3 shadow-[inset_0_0_0_1px_var(--line-2)]">{p.inlineChart}</div>}
-          </div>
-        </Section>
+        {!p.docked && (
+          <Section id="when">
+            <div className="space-y-3">
+              <DepartureStrip plan={plan} journeyIndex={p.journeyIndex} offset={p.offset} onOffset={p.onOffset} />
+              {p.inlineChart && <div className="tile h-[300px] rounded-[20px] p-3">{p.inlineChart}</div>}
+            </div>
+          </Section>
+        )}
         <Section id="routes">
           <RouteList plan={plan} offset={p.offset} journeyIndex={p.journeyIndex} onSelect={p.onSelectJourney} units={units} />
         </Section>
@@ -93,14 +121,12 @@ export default function PlanPanels(p: Readonly<PlanPanelsProps>) {
             from={p.trip?.from.name ?? 'Start'}
             to={p.trip?.to.name ?? 'Destination'}
             units={units}
+            onFocus={p.onFocus}
           />
         </Section>
         <Section id="stones">
-          <Milestones plan={plan} evaluation={evaluation} destination={p.trip?.to.name ?? ''} lens={p.lens} units={units} />
+          <Milestones plan={plan} evaluation={evaluation} destination={p.trip?.to.name ?? ''} lens={p.lens} units={units} onFocus={p.onFocus} />
         </Section>
-        <motion.div variants={rise}>
-          <ShareLink />
-        </motion.div>
       </motion.div>
     </div>
   );
@@ -108,14 +134,14 @@ export default function PlanPanels(p: Readonly<PlanPanelsProps>) {
 
 function Section({ id, children }: Readonly<{ id: SectionId; children: ReactNode }>) {
   return (
-    <motion.section id={`plan-${id}`} data-plan-section={id} variants={rise} className="scroll-mt-16">
+    <motion.section id={`plan-${id}`} data-plan-section={id} variants={rise} className="scroll-mt-20">
       {children}
     </motion.section>
   );
 }
 
 /** Which section is under the reading line (a band near the top of whatever is scrolling). */
-function useActiveSection(planKey: number): SectionId {
+function useActiveSection(planKey: number, sections: readonly Section[]): SectionId {
   const [active, setActive] = useState<SectionId>('verdict');
   useEffect(() => {
     const visible = new Set<SectionId>();
@@ -128,18 +154,18 @@ function useActiveSection(planKey: number): SectionId {
           if (e.isIntersecting) visible.add(id);
           else visible.delete(id);
         }
-        const first = SECTIONS.find((s) => visible.has(s.id));
+        const first = sections.find((s) => visible.has(s.id));
         if (first) setActive(first.id);
       },
       { rootMargin: '-18% 0px -62% 0px' },
     );
     els.forEach((el) => io.observe(el));
     return () => io.disconnect();
-  }, [planKey]);
+  }, [planKey, sections]);
   return active;
 }
 
-function SectionNav({ active }: Readonly<{ active: SectionId }>) {
+function SectionNav({ active, sections }: Readonly<{ active: SectionId; sections: readonly Section[] }>) {
   const reduce = useReducedMotion();
   const bar = useRef<HTMLDivElement>(null);
 
@@ -151,10 +177,10 @@ function SectionNav({ active }: Readonly<{ active: SectionId }>) {
   return (
     <nav
       aria-label="Plan sections"
-      className="sticky top-0 z-10 -mx-5 mb-3 bg-[color-mix(in_srgb,var(--panel)_82%,transparent)] px-5 py-2 backdrop-blur-xl [mask-image:linear-gradient(to_bottom,black_80%,transparent)]"
+      className="sticky top-0 z-10 -mx-4 mb-3 bg-[color-mix(in_srgb,var(--panel)_84%,transparent)] px-4 py-2 backdrop-blur-xl sm:-mx-5 sm:px-5 [mask-image:linear-gradient(to_bottom,black_80%,transparent)]"
     >
-      <div ref={bar} className="flex gap-1 overflow-x-auto [scrollbar-width:none]">
-        {SECTIONS.map((s) => {
+      <div ref={bar} className="rail flex gap-1 overflow-x-auto rounded-full bg-sunken/70 p-1 shadow-[inset_0_0_0_1px_var(--line-2)]">
+        {sections.map((s) => {
           const on = s.id === active;
           return (
             <button
@@ -163,7 +189,7 @@ function SectionNav({ active }: Readonly<{ active: SectionId }>) {
               data-chip={s.id}
               aria-current={on ? 'true' : undefined}
               onClick={() => document.getElementById(`plan-${s.id}`)?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' })}
-              className={`press relative shrink-0 rounded-full px-3 py-1.5 text-[12px] font-medium ${on ? 'text-bg' : 'text-ink-2 hover:text-ink'}`}
+              className={`press relative min-h-8 shrink-0 rounded-full px-3 text-[12px] font-medium ${on ? 'text-bg' : 'text-ink-2 hover:text-ink'}`}
             >
               {on && <motion.span layoutId="plan-nav-pill" className="absolute inset-0 rounded-full bg-ink" transition={SPRING.snap} aria-hidden />}
               <span className="relative">{s.label}</span>
@@ -172,26 +198,5 @@ function SectionNav({ active }: Readonly<{ active: SectionId }>) {
         })}
       </div>
     </nav>
-  );
-}
-
-function ShareLink() {
-  const [copied, setCopied] = useState(false);
-  return (
-    <button
-      type="button"
-      onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(window.location.href);
-          setCopied(true);
-          setTimeout(() => setCopied(false), 1600);
-        } catch {
-          /* clipboard blocked: the URL bar still has the link */
-        }
-      }}
-      className="press inline-flex items-center gap-1.5 rounded-lg px-1 text-xs font-medium text-ink-2 hover:text-ink"
-    >
-      <LinkSimpleIcon size={14} /> {copied ? 'Link copied' : 'Copy a link to this trip'}
-    </button>
   );
 }

@@ -42,15 +42,18 @@ function roadsOf(r: OsrmRoute): { startKm: number; ref: string }[] {
   return roads;
 }
 
+/**
+ * Routes through `points` in order (start, any stops on the way, destination). OSRM only offers
+ * alternatives between two points, so a trip with stops on the way gets the one best route.
+ */
 export async function fetchRoutes(
   profile: RoutingProfile,
-  from: { lat: number; lng: number },
-  to: { lat: number; lng: number },
+  points: { lat: number; lng: number }[],
   signal?: AbortSignal,
 ): Promise<RawRoute[]> {
-  const coords = `${from.lng},${from.lat};${to.lng},${to.lat}`;
+  const coords = points.map((p) => `${p.lng},${p.lat}`).join(';');
   const params = new URLSearchParams({
-    alternatives: '3',
+    alternatives: points.length === 2 ? '3' : 'false',
     overview: 'full',
     geometries: 'geojson',
     annotations: 'duration',

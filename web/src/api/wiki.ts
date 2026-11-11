@@ -1,5 +1,6 @@
 import { config } from '../config/env';
 import { getJson } from '../lib/http';
+import { persisted } from '../lib/persisted';
 
 /** A Wikipedia article with coordinates: a landmark, river, town or temple near the route. */
 export interface WikiPlace {
@@ -23,11 +24,17 @@ interface WikiPage {
 /** The API's geosearch radius cap, m. */
 export const WIKI_RADIUS_M = 10_000;
 
+/** What's nearby on Wikipedia changes slowly: a week, keyed to about 1 km. */
+const nearby = persisted<WikiPlace[]>('wiki', 7 * 86_400_000, 80);
+
 /**
  * Articles within 10 km of one point. One call returns titles, short descriptions, coordinates and
  * thumbnails together (generator + props). `origin=*` makes the anonymous request CORS-readable.
  */
 export async function fetchWikiNear(lat: number, lng: number, signal?: AbortSignal): Promise<WikiPlace[]> {
+  const key = `${lat.toFixed(2)},${lng.toFixed(2)}`;
+  const hit = nearby.get(key);
+  if (hit) return hit.value;
   const params = new URLSearchParams({
     action: 'query',
     format: 'json',
@@ -49,7 +56,7 @@ export async function fetchWikiNear(lat: number, lng: number, signal?: AbortSign
     timeoutMs: 12_000,
     retries: 1,
   });
-  return (data.query?.pages ?? [])
+  const places: WikiPlace[] = (data.query?.pages ?? [])
     .filter((p) => p.coordinates?.length)
     .map((p) => ({
       pageId: p.pageid,
@@ -59,6 +66,8 @@ export async function fetchWikiNear(lat: number, lng: number, signal?: AbortSign
       lng: p.coordinates![0]!.lon,
       thumbnail: p.thumbnail?.source ?? null,
     }));
+  nearby.set(key, places);
+  return places;
 }
 
 export function wikiUrl(title: string): string {

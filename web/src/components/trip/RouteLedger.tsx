@@ -1,6 +1,7 @@
 import {
   CloudLightningIcon,
   FactoryIcon,
+  ChargingStationIcon,
   GasPumpIcon,
   MoonStarsIcon,
   MountainsIcon,
@@ -18,6 +19,7 @@ import type { Evaluation, Plan } from '../../domain/window';
 import type { StopsState } from '../../hooks/useStops';
 import { distance, temperature, type UnitSystem } from '../../lib/format';
 import { riskVar } from '../../lib/riskStyle';
+import { sfx } from '../../sound';
 
 interface RouteLedgerProps {
   plan: Plan;
@@ -94,15 +96,18 @@ export function RouteLedger({ plan, evaluation, lens, onLens, stops, supply, uni
 
   return (
     <section>
-      <div className="mb-2.5 flex items-baseline justify-between">
-        <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">On this road</h3>
+      <div className="mb-3 flex items-baseline justify-between">
+        <h3 className="title text-ink">
+          On this <em>road</em>
+        </h3>
         {lens !== 'all' && (
           <button type="button" onClick={() => onLens('all')} className="press text-xs font-medium text-brand hover:underline">
             Show everything
           </button>
         )}
       </div>
-      <ul className="overflow-hidden rounded-[22px] bg-raised shadow-[inset_0_0_0_1px_var(--line-2)]">
+      <p className="-mt-1.5 mb-3 text-[12px] text-ink-3">Tap a lens to colour the map by it.</p>
+      <ul className="tile overflow-hidden rounded-[20px]">
         {ROWS.map(({ id, label, icon: RowIcon }, rowIndex) => {
           const levels = evaluation.readings.map((r) => lensLevel(r.assessment, id));
           const worst = levels.reduce<RiskLevel>((m, l) => (l !== null && l > m ? l : m), 0);
@@ -111,10 +116,14 @@ export function RouteLedger({ plan, evaluation, lens, onLens, stops, supply, uni
             <li key={id} className={rowIndex ? 'border-t border-line-2' : ''}>
               <button
                 type="button"
-                onClick={() => onLens(active ? 'all' : id)}
+                onClick={() => {
+                  sfx.tap();
+                  onLens(active ? 'all' : id);
+                }}
                 aria-pressed={active}
-                className={`press grid w-full grid-cols-[2rem_1fr] items-center gap-x-3 px-3.5 py-3 text-left ${active ? 'bg-line-2/70' : 'hover:bg-line-2/40'}`}
+                className={`press relative grid w-full grid-cols-[2rem_1fr] items-center gap-x-3 px-3.5 py-3 text-left ${active ? 'bg-sunken' : 'hover:bg-sunken/60'}`}
               >
+                {active && <motion.span layoutId="lens-edge" className="absolute inset-y-2 left-0 w-[3px] rounded-r-full bg-ink" aria-hidden />}
                 <span
                   className="row-span-2 grid size-8 place-items-center rounded-[10px]"
                   style={{ color: riskVar(worst), background: `color-mix(in srgb, ${riskVar(worst)} 13%, transparent)` }}
@@ -151,6 +160,7 @@ const STOP_LABEL = { fuel: 'fuel', ev: 'EV', hospital: 'hospital', food: 'food',
 
 function SupportRow({ stops, supply, total, units }: Readonly<{ stops: StopsState; supply: Supply | null; total: number; units: UnitSystem }>) {
   let text = 'Looking up fuel, charging and hospitals…';
+  const Icon = supply?.key === 'ev' ? ChargingStationIcon : GasPumpIcon;
   if (stops.status === 'error') text = 'Stops unavailable right now';
   const keyStops = supply ? supply.stops.filter((s) => s.kind === supply.key || (supply.key === 'fuel' && s.kind === 'ev')) : [];
   if (supply) {
@@ -158,7 +168,8 @@ function SupportRow({ stops, supply, total, units }: Readonly<{ stops: StopsStat
     const ev = keyStops.length - main;
     const gap = supply.gap ? supply.gap.toKm - supply.gap.fromKm : 0;
     // Read at your ETA: a pump that's shut when you pass isn't part of the count that matters.
-    text = `${main} ${STOP_LABEL[supply.key]}${ev ? ` + ${ev} EV` : ''}${supply.closed ? `, ${supply.closed} shut then` : ''} · gap ${distance(gap, units)}`;
+    const label = supply.key === 'ev' ? 'chargers' : STOP_LABEL[supply.key];
+    text = `${main} ${label}${ev ? ` + ${ev} EV` : ''}${supply.closed ? `, ${supply.closed} shut then` : ''} · gap ${distance(gap, units)}${supply.beyondRange ? ', past your range' : ''}`;
   }
   const gap = supply?.gap ?? null;
 
@@ -166,7 +177,7 @@ function SupportRow({ stops, supply, total, units }: Readonly<{ stops: StopsStat
     <li className="border-t border-line-2">
       <div className="grid grid-cols-[2rem_1fr] items-center gap-x-3 px-3.5 py-3">
         <span className="row-span-2 grid size-8 place-items-center rounded-[10px] bg-line-2 text-ink-2">
-          <GasPumpIcon size={17} weight="duotone" />
+          <Icon size={17} weight="duotone" />
         </span>
         <span className="flex items-baseline justify-between gap-2 text-[13px]">
           <span className="font-semibold text-ink">Support</span>
@@ -175,7 +186,7 @@ function SupportRow({ stops, supply, total, units }: Readonly<{ stops: StopsStat
         <span className="relative mt-1.5 h-[6px] rounded-full bg-line-2" aria-hidden>
           {gap && (
             <span
-              className="absolute inset-y-0 rounded-full bg-risk-1/50"
+              className={`absolute inset-y-0 rounded-full ${supply?.beyondRange ? 'bg-risk-3/60' : 'bg-risk-1/50'}`}
               style={{ left: `${(gap.fromKm / total) * 100}%`, width: `${((gap.toKm - gap.fromKm) / total) * 100}%` }}
             />
           )}

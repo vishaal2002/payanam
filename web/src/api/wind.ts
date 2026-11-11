@@ -1,5 +1,6 @@
 import { config } from '../config/env';
 import { getJson } from '../lib/http';
+import { viaOpenMeteo } from '../weather';
 
 export interface WindSample {
   /** km/h */
@@ -24,12 +25,14 @@ export async function fetchCurrentWind(
     current: 'wind_speed_10m,wind_direction_10m',
   });
   if (config.forecastApiKey) params.set('apikey', config.forecastApiKey);
-  const data = await getJson<CurrentWind | CurrentWind[]>(`${config.forecastBaseUrl}/forecast?${params}`, {
-    service: 'Wind',
-    signal,
-    timeoutMs: 15_000,
-    retries: 1,
-  });
+  const data = await viaOpenMeteo(points.length, () =>
+    getJson<CurrentWind | CurrentWind[]>(`${config.forecastBaseUrl}/forecast?${params}`, {
+      service: 'Wind',
+      signal,
+      timeoutMs: 15_000,
+      retries: 1,
+    }),
+  );
   return (Array.isArray(data) ? data : [data]).map((d) => ({
     speed: d.current.wind_speed_10m ?? 0,
     direction: d.current.wind_direction_10m ?? 0,

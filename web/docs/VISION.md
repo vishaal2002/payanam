@@ -117,6 +117,9 @@ from prior knowledge, so confirm the terms before production.
 | Disasters | GDACS | Open feeds (confirm) | | Later | |
 | Indian open data | data.gov.in (OGD India licence) | Free API key (confirm) | Per-key | Later | Fuel prices, highway data where published |
 
+**Weather in depth.** Provider-by-provider terms, the multi-provider engine and the path to a self-hosted
+forecast server are in [WEATHER.md](WEATHER.md).
+
 **Rules we hold ourselves to.** Keyless and browser-direct where the provider allows it. A meaningful
 User-Agent or `Api-User-Agent` once a proxy exists. Attribution visible wherever data appears (the
 footer, the story section, the map). No reverse-engineered or scraped proprietary endpoints. IMD has no
@@ -164,13 +167,31 @@ is that diagram, and the motif recurs everywhere:
 - the story's rail;
 - (next) the journey card.
 
+**Design language: Pulli.** A kolam starts as a grid of dots (*pulli*) with one unbroken line drawn
+through them. Payanam reads a road the same way: checkpoints and hours are the dots, the journey is the
+line. The lattice is the ground the splash's road is drawn on; checkpoints light as the traveller
+passes; the loader draws a line through a row of dots; the departure window is a dot matrix (one
+column per hour, filled to its margin); the story's rail and the ticket tear lines are dotted. பயணம்
+appears once at scale, outlined, as the hero's signature. The tokens and rules live at the top of
+`src/index.css`.
+
 **Type.** Mona Sans (wide, variable width) for display, Geist for the interface, Geist Mono for every
 number and time, Noto Sans Tamil for the Tamil name. The width axis is part of the motion vocabulary:
 words *arrive* condensed and widen as they land.
 
-**Colour.** Paper (#eeece6) and ink (#16181a), night (#0e1012). Brand blue for action, milestone
-yellow for the brand accent. A five-step risk scale (green, amber, orange, red, violet) reserved for
-conditions only, never decoration.
+**Colour.** Day is a cool sage stone (#e6e8e3) with ink (#101315); night is a blue-black drive
+(#0a0c0f). The basemap is tinted into the same land (sage by day, deep neel by night) so the map reads
+as Payanam's own. One accent, Neel (indigo), for action and selection: blue is the one hue the risk
+scale never uses, so a selection can't be mistaken for a warning. Milestone yellow is for brand moments
+only (the mark, daylight, landmarks). A five-step risk scale (green, amber, orange, red, violet)
+reserved for conditions, never decoration. Appearance follows the system or is pinned in settings.
+
+**Layout.** The map is the stage on every screen. Before a trip, the question and the composer sit
+over the subcontinent; the composer then morphs into the plan's journey header. On desktop, time lives
+on the map: a dock under the route holds the departure scrubber (with a play sweep that re-colours the
+route hour by hour) and opens into the chart or the 3D landscape. On phones the map is fixed and the
+plan is a sheet that scrolls up over it, which is the same shape a React Native bottom sheet takes.
+Hovering a story line or a milestone rings its spot on the map.
 
 **Voice.** Verdicts, not dashboards: "Leave 6:30. Leaving now meets fog from the start." Plain words,
 specific numbers, no hype, no dashes in UI copy.
@@ -246,3 +267,5 @@ It plays once per session, click or any key skips it, and reduced motion gets th
   OSM `access:conditional` and seasonal tags could fix this later.
 - Borders come from reverse geocoding samples refined by bisection, so they land within a few km, not
   at the exact boundary post.
+
+Competitive research, the zero-cost data audit (including the basemap licence risk) and the feature roadmap are in [FEATURES.md](FEATURES.md).

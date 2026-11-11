@@ -1,5 +1,6 @@
 import {
   BuildingsIcon,
+  ChargingStationIcon,
   CastleTurretIcon,
   CloudFogIcon,
   CloudLightningIcon,
@@ -25,8 +26,9 @@ import {
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { wikiUrl } from '../../api/wiki';
 import { RISK_LEVELS } from '../../domain/modes';
-import { buildStory, type PlaceKind, type StoryEvent } from '../../domain/story';
-import { NOTABLE_GAP_KM, type Supply } from '../../domain/supply';
+import { buildStory, pointAtKm, type PlaceKind, type StoryEvent } from '../../domain/story';
+import type { MapFocus } from '../map/RouteMap';
+import { NOTABLE_GAP_KM, RANGE_MARGIN, type Supply } from '../../domain/supply';
 import type { Factor } from '../../domain/risk';
 import { FACTOR_LABEL } from '../../domain/verdict';
 import type { Evaluation, Plan } from '../../domain/window';
@@ -44,6 +46,8 @@ interface AlongTheWayProps {
   from: string;
   to: string;
   units: UnitSystem;
+  /** Ring the line's spot on the map while it's hovered. */
+  onFocus: (at: MapFocus | null) => void;
 }
 
 const PLACE_ICON: Record<PlaceKind, Icon> = {
@@ -70,6 +74,13 @@ const FACTOR_ICON: Record<Factor, Icon> = {
 };
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** How each kind of supply is spoken about in the story. */
+const SUPPLY_WORDS = {
+  fuel: { what: 'fuel', name: 'Fuel station', before: 'Fill up before you leave', icon: GasPumpIcon },
+  ev: { what: 'charging', name: 'Charging station', before: 'Charge up before you leave', icon: ChargingStationIcon },
+  food: { what: 'food or water', name: 'Food stop', before: 'Carry water and something to eat', icon: ForkKnifeIcon },
+} as const;
 
 function describeEvent(ev: StoryEvent, from: string, to: string, units: UnitSystem) {
   switch (ev.kind) {
@@ -114,24 +125,26 @@ function describeEvent(ev: StoryEvent, from: string, to: string, units: UnitSyst
       };
     }
     case 'supply': {
-      const { gap, key } = ev;
-      const what = key === 'fuel' ? 'fuel' : 'food or water';
+      const { gap, key, rangeKm } = ev;
+      const s = SUPPLY_WORDS[key];
       const len = distance(gap.toKm - gap.fromKm, units);
+      const short = rangeKm != null && gap.toKm - gap.fromKm > rangeKm * RANGE_MARGIN;
+      const range = short ? `More than ${Math.round(RANGE_MARGIN * 100)}% of your ${distance(rangeKm, units)} range` : null;
       if (!gap.before) {
         return {
-          icon: key === 'fuel' ? GasPumpIcon : ForkKnifeIcon,
-          title: `No open ${what} for the first ${len}`,
-          detail: key === 'fuel' ? 'Fill up before you leave' : 'Carry water and something to eat',
-          tone: 'care' as const,
+          icon: s.icon,
+          title: `No open ${s.what} for the first ${len}`,
+          detail: range ? `${range}. ${s.before}` : s.before,
+          tone: short ? ('risk' as const) : ('care' as const),
         };
       }
       const b = gap.before;
       const state = b.open === true ? 'open when you pass' : 'hours not listed, likely open';
       return {
-        icon: key === 'fuel' ? GasPumpIcon : ForkKnifeIcon,
-        title: `Last open ${what} for ${len}`,
-        detail: [b.name || (key === 'fuel' ? 'Fuel station' : 'Food stop'), state].join(' · '),
-        tone: 'care' as const,
+        icon: s.icon,
+        title: `Last open ${s.what} for ${len}`,
+        detail: [b.name || s.name, state, range ?? (key === 'ev' ? 'check the connector before you rely on it' : null)].filter(Boolean).join(' · '),
+        tone: short ? ('risk' as const) : ('care' as const),
       };
     }
     case 'place': {
@@ -151,28 +164,33 @@ function describeEvent(ev: StoryEvent, from: string, to: string, units: UnitSyst
  * The trip as a story: what you pass, and the moment you pass it. Re-timed live as the departure
  * changes; each clock rolls to its new time, so dragging the window reads like turning a dial.
  */
-export function AlongTheWay({ plan, evaluation, story, supply, from, to, units }: Readonly<AlongTheWayProps>) {
+export function AlongTheWay({ plan, evaluation, story, supply, from, to, units, onFocus }: Readonly<AlongTheWayProps>) {
   const reduce = useReducedMotion();
   const journey = plan.journeys[evaluation.journeyIndex]!;
   const ready = story.status === 'ready';
-  const supplyGap = supply?.gap && supply.gap.toKm - supply.gap.fromKm >= NOTABLE_GAP_KM[supply.key] ? { key: supply.key, gap: supply.gap } : null;
+  const supplyGap =
+    supply?.gap && (supply.beyondRange || supply.gap.toKm - supply.gap.fromKm >= NOTABLE_GAP_KM[supply.key])
+      ? { key: supply.key, gap: supply.gap, rangeKm: supply.rangeKm }
+      : null;
   // Cheap (one pass over ~50 checkpoints), so it's simply rebuilt as the departure moves.
   const events = buildStory(journey, evaluation, ready ? story.places : [], ready ? story.borders : [], supplyGap);
 
   return (
     <section aria-labelledby="along-heading">
-      <h3 id="along-heading" className="mb-2.5 flex items-baseline justify-between text-[15px] font-semibold tracking-[-0.01em] text-ink">
-        Along the way
-        <span className={`text-xs font-normal ${story.status === 'loading' ? 'animate-pulse text-ink-3' : 'text-ink-3'}`}>
+      <h3 id="along-heading" className="mb-3 flex items-baseline justify-between gap-3">
+        <span className="title text-ink">
+          Along <em>the way</em>
+        </span>
+        <span className={`truncate text-xs font-normal ${story.status === 'loading' ? 'animate-pulse text-ink-3' : 'text-ink-3'}`}>
           {story.status === 'loading' ? 'Finding places on your road…' : story.status === 'error' ? 'Places unavailable' : 'Timed for your departure'}
         </span>
       </h3>
-      <div className="relative rounded-[22px] bg-raised px-3 py-3.5 shadow-[inset_0_0_0_1px_var(--line-2)]">
+      <div className="tile relative rounded-[20px] px-2 py-3">
         {/* The road: a rail that draws itself down the list. */}
         <motion.span
           key={`${plan.createdMs}-${journey.id}`}
           aria-hidden
-          className="absolute bottom-6 left-[83px] top-6 w-[2px] origin-top rounded-full bg-[linear-gradient(var(--line),var(--line))]"
+          className="absolute bottom-6 left-[77px] top-6 w-[4px] origin-top bg-[radial-gradient(circle,var(--line)_1.4px,transparent_1.9px)] bg-[length:4px_8px]"
           initial={reduce ? false : { scaleY: 0 }}
           animate={{ scaleY: 1 }}
           transition={{ duration: 0.9, ease: EASE.glide }}
@@ -206,7 +224,11 @@ export function AlongTheWay({ plan, evaluation, story, supply, from, to, units }
                   initial={reduce ? false : { opacity: 0, x: -8 }}
                   animate={{ opacity: 1, x: 0, transition: { ...SPRING.settle, delay: Math.min(i, 10) * 0.04 } }}
                   exit={{ opacity: 0, transition: { duration: 0.15 } }}
-                  className="grid grid-cols-[60px_24px_1fr] items-start gap-x-2.5 py-2"
+                  onMouseEnter={() => onFocus(ev.kind === 'place' ? { lat: ev.place.lat, lng: ev.place.lng } : pointAtKm(journey, ev.km))}
+                  onMouseLeave={() => onFocus(null)}
+                  onFocus={() => onFocus(ev.kind === 'place' ? { lat: ev.place.lat, lng: ev.place.lng } : pointAtKm(journey, ev.km))}
+                  onBlur={() => onFocus(null)}
+                  className="grid grid-cols-[60px_24px_1fr] items-start gap-x-2.5 rounded-[14px] px-1 py-2 transition-colors duration-200 hover:bg-sunken"
                 >
                   <div className="pt-0.5 text-right">
                     <div className="relative h-[17px] overflow-hidden font-mono text-[12.5px] font-medium tnum text-ink">

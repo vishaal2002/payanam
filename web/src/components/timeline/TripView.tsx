@@ -1,9 +1,10 @@
 import { CubeIcon, SquareHalfIcon } from '@phosphor-icons/react';
 import { motion } from 'motion/react';
 import { lazy, Suspense, useState } from 'react';
-import type { Plan } from '../../domain/window';
+import type { Pause, Plan } from '../../domain/window';
 import type { UnitSystem } from '../../lib/format';
 import { JourneyChart } from './JourneyChart';
+import { sfx } from '../../sound';
 
 // three.js only downloads when someone opens the 3D view.
 const RiskTerrain3D = lazy(() => import('./RiskTerrain3D'));
@@ -35,6 +36,8 @@ interface TripViewProps {
   offset: number;
   onOffset: (offset: number) => void;
   units: UnitSystem;
+  /** A suggested break being shown on the timeline. */
+  pause?: Pause | null;
 }
 
 export function TripView(props: Readonly<TripViewProps>) {
@@ -50,8 +53,8 @@ export function TripView(props: Readonly<TripViewProps>) {
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex items-center justify-between gap-3 px-2 pb-1">
-        <h3 className="display text-[17px] text-ink">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-2 pb-1">
+        <h3 className="title text-ink">
           Your trip <em>through the forecast</em>
         </h3>
         {supportsWebGL && (
@@ -67,7 +70,10 @@ export function TripView(props: Readonly<TripViewProps>) {
                 type="button"
                 role="radio"
                 aria-checked={view === id}
-                onClick={() => choose(id)}
+                onClick={() => {
+                  if (view !== id) sfx.tap();
+                  choose(id);
+                }}
                 className={`press relative flex items-center gap-1 rounded-full px-2.5 py-1 font-medium ${view === id ? 'text-bg' : 'text-ink-2 hover:text-ink'}`}
               >
                 {view === id && (

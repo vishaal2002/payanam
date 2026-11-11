@@ -24,6 +24,11 @@ function thin(j: Journey, n: number) {
   return idx.map((i) => ({ lat: j.path[i]![0], lng: j.path[i]![1], km: j.pathKm[i]! }));
 }
 
+/** A saved trip brings its own stops: put them where the hook will find them. */
+export function seedStops(planKey: number, journeyId: string, stops: PlacedStop[]) {
+  cache.set(`${planKey}:${journeyId}`, { stops });
+}
+
 /** Fuel, charging, hospitals, food and toilets along one route, from OpenStreetMap. Loads after the plan. */
 export function useStops(journey: Journey | null, mode: ModeId, planKey: number): StopsState {
   // Only finished requests are stored; cached and in-flight states are derived during render.

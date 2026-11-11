@@ -6,7 +6,19 @@ export interface TripRequest {
   to: Place;
   mode: ModeId;
   loadLbs: number;
+  /** Places to pass through on the way, in order (up to MAX_VIA). */
+  via?: Place[];
+  /** Must arrive by this moment (epoch ms); null or absent for "any time in the window". */
+  arriveBy?: number | null;
+  /** Electric, with this much range on a charge (km); null or absent for fuel. */
+  evRangeKm?: number | null;
 }
+
+export const MAX_VIA = 3;
+/** Electric range the form offers, km. */
+export const EV_RANGE = { min: 60, max: 600, initial: 250 } as const;
+/** Modes that can be electric: the charging stations matter instead of fuel. */
+export const canBeElectric = (mode: ModeId) => mode === 'car' || mode === 'motorcycle';
 
 /* ---------- URL: a shared link is the whole trip, nothing is stored server-side ---------- */
 
@@ -25,7 +37,11 @@ function decodePlace(raw: string | null): Place | null {
 
 export function tripToSearch(t: TripRequest): string {
   const params = new URLSearchParams({ from: encodePlace(t.from), to: encodePlace(t.to), mode: t.mode });
+  for (const v of t.via ?? []) params.append('via', encodePlace(v));
   if (MODES[t.mode].usesLoad) params.set('load', String(t.loadLbs));
+  // Minutes since the epoch: short, and exact to the minute the person picked.
+  if (t.arriveBy) params.set('by', String(Math.round(t.arriveBy / 60_000)));
+  if (t.evRangeKm && canBeElectric(t.mode)) params.set('ev', String(Math.round(t.evRangeKm)));
   return `?${params}`;
 }
 
@@ -36,11 +52,21 @@ export function tripFromSearch(search: string): TripRequest | null {
   const mode = params.get('mode') as ModeId | null;
   if (!from || !to || !mode || !(mode in MODES)) return null;
   const load = Number(params.get('load'));
+  const via = params
+    .getAll('via')
+    .map(decodePlace)
+    .filter((p): p is Place => p !== null)
+    .slice(0, MAX_VIA);
+  const by = Number(params.get('by')) * 60_000;
+  const ev = Number(params.get('ev'));
   return {
     from,
     to,
     mode,
     loadLbs: Number.isFinite(load) && load >= 1000 && load <= 120_000 ? load : DEFAULT_LOAD_LBS,
+    via,
+    arriveBy: Number.isFinite(by) && by > 0 ? by : null,
+    evRangeKm: canBeElectric(mode) && Number.isFinite(ev) && ev >= EV_RANGE.min && ev <= EV_RANGE.max ? ev : null,
   };
 }
 

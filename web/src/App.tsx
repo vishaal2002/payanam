@@ -1,55 +1,66 @@
-import { ArrowClockwiseIcon, ArrowRightIcon, PencilSimpleIcon, WarningCircleIcon } from '@phosphor-icons/react';
-import { AnimatePresence, motion } from 'motion/react';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
-import { formatPlace } from './api/places';
+import { XIcon } from '@phosphor-icons/react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Splash } from './components/brand/Splash';
-import { RouteMap, type MapPadding } from './components/map/RouteMap';
+import { Hero } from './components/home/Hero';
+import type { MapFocus, MapPadding } from './components/map/RouteMap';
+import { JourneyHeader } from './components/plan/JourneyHeader';
+import { PlanError, PlanLoader } from './components/plan/PlanStatus';
+import { Settings } from './components/shell/Settings';
 import { TripForm } from './components/trip/TripForm';
-import { KineticWords } from './components/ui/motion';
 import { Wordmark } from './components/ui/Wordmark';
 import type { Lens } from './domain/lenses';
-import { MODES } from './domain/modes';
 import { supplyFor } from './domain/supply';
 import { verdictFor } from './domain/verdict';
-import { bestRouteAt, type Plan } from './domain/window';
+import { bestRouteAt, evaluate, type Plan } from './domain/window';
+import type { PauseAdvice } from './domain/pause';
 import { useMediaQuery } from './hooks/useMediaQuery';
-import { usePlan, type PlanState } from './hooks/usePlan';
+import { usePlan } from './hooks/usePlan';
 import { useStops } from './hooks/useStops';
 import { useStory } from './hooks/useStory';
-import { EXAMPLES } from './lib/examples';
-import { defaultUnits, type UnitSystem } from './lib/format';
+import { useViewport } from './hooks/useViewport';
 import { shouldPlayIntro } from './lib/brand';
-import { MODE_ICON } from './lib/modeIcons';
-import { EASE, rise, SPRING, stagger } from './lib/motion';
+import { defaultUnits, type UnitSystem } from './lib/format';
+import { DOCK_H, GAP, JOURNEY_SURFACE, PANEL_W, SHEET_TOP } from './lib/layout';
+import { EASE, SPRING } from './lib/motion';
+import { saveTrip } from './lib/offline';
 import { loadRecent, saveRecent, tripFromSearch, tripToSearch, type TripRequest } from './lib/trip';
+import { sfx } from './sound';
+import { weather } from './weather';
 
 // Plan screens and the chart aren't needed for the first paint: they load when planning starts.
 const loadPanels = () => import('./components/plan/PlanPanels');
 const loadTripView = () => import('./components/timeline/TripView');
+const loadDock = () => import('./components/timeline/TimeDock');
 const PlanPanels = lazy(loadPanels);
+// The map engine (Leaflet, MapLibre and the basemap style) is the heaviest part of the app. It starts
+// loading at once and arrives while the splash plays, so the first paint only waits for the shell.
+const RouteMap = lazy(() => import('./components/map/RouteMap').then((m) => ({ default: m.RouteMap })));
 const TripView = lazy(() => loadTripView().then((m) => ({ default: m.TripView })));
+const TimeDock = lazy(() => loadDock().then((m) => ({ default: m.TimeDock })));
 
 const initialTrip = tripFromSearch(window.location.search);
 /** Decided once per page load (StrictMode double-renders must not replay or skip it). */
 const PLAY_INTRO = shouldPlayIntro();
 
-/** Desktop layout: the planner floats left, the chart docks along the bottom. */
-const PANEL_W = 424;
-const CHART_H = 300;
-const GAP = 16;
 
 export default function App() {
+  const reduce = useReducedMotion();
   const { state, run } = usePlan();
   const isDesktop = useMediaQuery('(min-width: 1024px)');
+  const viewport = useViewport();
   const [units, setUnits] = useState<UnitSystem>(defaultUnits);
   const [recent, setRecent] = useState<TripRequest[]>(() => (initialTrip ? saveRecent(initialTrip) : loadRecent()));
   const [editing, setEditing] = useState(!initialTrip);
   const [formKey, setFormKey] = useState(0);
   const [lens, setLens] = useState<Lens>('all');
   const [intro, setIntro] = useState(PLAY_INTRO);
+  const [handoff, setHandoff] = useState(PLAY_INTRO);
+  const [dockOpen, setDockOpen] = useState(false);
 
   const plan = state.status === 'ready' ? state.plan : null;
   const trip = state.status === 'idle' ? initialTrip : state.trip;
+  const idle = state.status === 'idle';
 
   // Selection belongs to one plan: a new plan starts at its recommendation without an effect.
   const [selection, setSelection] = useState<{ plan: Plan | null; offset: number; pinned: number | null }>({
@@ -62,13 +73,20 @@ export default function App() {
   const setOffset = (o: number) => setSelection({ ...current, offset: o });
   const setPinned = (p: number | null) => setSelection({ ...current, pinned: p });
 
+  // What the panel is pointing at on the map; it belongs to one plan too.
+  const [focusFor, setFocusFor] = useState<{ plan: Plan | null; at: MapFocus | null }>({ plan: null, at: null });
+  const focus = focusFor.plan === plan ? focusFor.at : null;
+  const onFocus = useCallback((at: MapFocus | null) => setFocusFor({ plan, at }), [plan]);
+
   const start = useCallback(
     (t: TripRequest) => {
       void loadPanels();
       void loadTripView();
+      void loadDock();
       window.history.replaceState(null, '', tripToSearch(t));
       setRecent(saveRecent(t));
       setEditing(false);
+      sfx.depart();
       void run(t);
     },
     [run],
@@ -79,6 +97,7 @@ export default function App() {
     if (initialTrip) {
       void loadPanels();
       void loadTripView();
+      void loadDock();
       void run(initialTrip);
     }
   }, [run]);
@@ -87,57 +106,100 @@ export default function App() {
     ? pinned ?? (offset === plan.recommended.offset ? plan.recommended.journeyIndex : bestRouteAt(plan, offset))
     : 0;
   const evaluation = plan?.evaluations[journeyIndex]?.[offset] ?? null;
+  // A suggested break, shown on the map and the timeline: only for the departure it was worked out for.
+  const [breakFor, setBreakFor] = useState<{ plan: Plan | null; journeyIndex: number; offset: number; advice: PauseAdvice } | null>(null);
+  const shownBreak = breakFor && breakFor.plan === plan && breakFor.journeyIndex === journeyIndex && breakFor.offset === offset ? breakFor.advice : null;
+  const onShowBreak = useCallback(
+    (advice: PauseAdvice | null) => setBreakFor(advice ? { plan, journeyIndex, offset, advice } : null),
+    [plan, journeyIndex, offset],
+  );
+  const mapEvaluation = useMemo(
+    () => (plan && shownBreak ? evaluate(plan, journeyIndex, offset, shownBreak.paused.pause) : evaluation),
+    [plan, shownBreak, journeyIndex, offset, evaluation],
+  );
   const stops = useStops(plan?.journeys[journeyIndex] ?? null, trip?.mode ?? 'car', plan?.createdMs ?? 0);
   // Re-read at every departure: which pumps and dhabas are open when you'll actually reach them.
   const supply = useMemo(
-    () => (plan && evaluation && stops.status === 'ready' ? supplyFor(plan, evaluation, stops.stops, trip?.mode ?? 'car') : null),
-    [plan, evaluation, stops, trip?.mode],
+    () => (plan && evaluation && stops.status === 'ready' ? supplyFor(plan, evaluation, stops.stops, trip?.mode ?? 'car', trip?.evRangeKm ?? null) : null),
+    [plan, evaluation, stops, trip?.mode, trip?.evRangeKm],
   );
   const story = useStory(plan?.journeys[journeyIndex] ?? null, plan?.createdMs ?? 0);
   const storyPlaces = story.status === 'ready' ? story.places : [];
   const verdict = useMemo(() => (plan ? verdictFor(plan, units) : null), [plan, units]);
+  // The plan's answer, heard once per plan: it sounds like its verdict.
+  const announced = useRef<Plan | null>(null);
+  useEffect(() => {
+    if (!plan || !verdict || announced.current === plan) return;
+    announced.current = plan;
+    sfx.ready(verdict.tone);
+  }, [plan, verdict]);
+  useEffect(() => {
+    if (state.status === 'error') sfx.error();
+  }, [state.status]);
   const loadingTrip = state.status === 'loading' ? state.trip : null;
   const pending = useMemo(() => (loadingTrip ? { from: loadingTrip.from, to: loadingTrip.to } : null), [loadingTrip]);
+  const ends = useMemo(
+    () => (trip && !idle ? { from: trip.from.name, to: trip.to.name, via: (trip.via ?? []).map((v) => ({ name: v.name, lat: v.lat, lng: v.lng })) } : null),
+    [trip, idle],
+  );
 
   const hasPlan = Boolean(plan);
-  const padding = useMemo<MapPadding>(
-    () =>
-      isDesktop
-        ? { topLeft: [PANEL_W + GAP + 36, 72], bottomRight: [36, hasPlan ? CHART_H + GAP + 28 : 36] }
-        : { topLeft: [24, 64], bottomRight: [24, 52] },
-    [isDesktop, hasPlan],
+  const dockH = dockOpen ? DOCK_H.expanded : DOCK_H.collapsed;
+  const heroW = Math.min(760, viewport.w - 500);
+  const padding = useMemo<MapPadding>(() => {
+    if (!isDesktop) return { topLeft: [28, 76], bottomRight: [28, Math.round(viewport.h * (1 - SHEET_TOP)) + 36] };
+    if (idle) return { topLeft: [heroW + 120, 60], bottomRight: [70, 60] };
+    return { topLeft: [PANEL_W + GAP + 48, 80], bottomRight: [80, hasPlan ? dockH + GAP + 48 : 48] };
+  }, [isDesktop, idle, hasPlan, dockH, heroW, viewport.h]);
+  const controls = useMemo(
+    () => (isDesktop ? { right: GAP, bottom: hasPlan ? dockH + GAP * 2 : GAP * 2 } : { right: 12, top: 12 }),
+    [isDesktop, hasPlan, dockH],
   );
 
   const pick = (t: TripRequest) => {
     setFormKey((k) => k + 1);
     start(t);
   };
+  const replayIntro = () => {
+    setHandoff(true);
+    setIntro(true);
+  };
 
-  const tripView = plan && (
-    <Suspense fallback={<div className="shimmer h-full rounded-[18px]" />}>
-      <TripView plan={plan} journeyIndex={journeyIndex} offset={offset} onOffset={setOffset} units={units} />
-    </Suspense>
+  const brand = intro ? (
+    <span className="invisible" aria-hidden>
+      <Wordmark />
+    </span>
+  ) : (
+    <Wordmark shared={handoff} />
+  );
+
+  const composer = (
+    <motion.div layoutId={JOURNEY_SURFACE} transition={SPRING.travel}>
+      <TripForm key={formKey} variant="wide" initial={trip} busy={false} units={units} onSubmit={start} />
+    </motion.div>
   );
 
   return (
-    <div className="relative min-h-dvh lg:h-dvh lg:overflow-hidden">
+    <div className="relative flow-root min-h-dvh lg:h-dvh lg:overflow-hidden">
       <a
-        href="#planner"
-        className="sr-only z-[2100] rounded-lg bg-ink px-3 py-2 text-sm text-bg focus:not-sr-only focus:absolute focus:left-3 focus:top-3"
+        href={idle ? '#hero-title' : '#planner'}
+        className="sr-only z-40 rounded-lg bg-ink px-3 py-2 text-sm text-bg focus:not-sr-only focus:absolute focus:left-3 focus:top-3"
       >
-        Skip to planner
+        Skip to the planner
       </a>
 
-      {/* After the reveal the land settles under you: the map eases from a slight zoom to rest. */}
+      {/* The land. After the reveal it settles under you, easing from a slight zoom to rest. */}
       <motion.main
-        className="relative h-[54dvh] lg:absolute lg:inset-0 lg:h-auto"
+        className="fixed inset-0 z-0 h-dvh lg:absolute lg:h-auto"
         initial={PLAY_INTRO ? { scale: 1.08 } : false}
         animate={{ scale: intro ? 1.08 : 1 }}
-        transition={{ duration: 1.3, ease: EASE.glide }}
+        transition={{ duration: 1.4, ease: EASE.glide }}
       >
+        <Suspense fallback={null}>
         <RouteMap
           plan={plan}
-          evaluation={evaluation}
+          evaluation={mapEvaluation}
+          breakAt={shownBreak}
           pending={pending}
           onSelectJourney={setPinned}
           units={units}
@@ -145,262 +207,146 @@ export default function App() {
           lens={lens}
           stops={supply?.stops ?? []}
           places={storyPlaces}
+          ends={ends}
+          focus={focus}
+          controls={controls}
         />
+        </Suspense>
       </motion.main>
 
-      <motion.aside
-        id="planner"
-        // With the reveal, the iris is the entrance (and the wordmark must stay visible to fly in).
-        initial={PLAY_INTRO ? false : { opacity: 0, x: isDesktop ? -24 : 0, y: isDesktop ? 0 : 24 }}
-        animate={{ opacity: 1, x: 0, y: 0 }}
-        transition={SPRING.travel}
-        className="relative z-[600] -mt-7 flex flex-col rounded-t-[28px] bg-panel shadow-[0_-20px_40px_-24px_rgb(var(--shadow)/0.5)] lg:glass lg:absolute lg:bottom-4 lg:left-4 lg:top-4 lg:mt-0 lg:w-[424px] lg:rounded-[28px] lg:bg-transparent"
-      >
-        <header className="px-5 pb-3 pt-3 lg:pt-5">
-          <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-line lg:hidden" aria-hidden />
-          <div className="flex items-center justify-between">
-            {intro ? (
-              <span className="invisible" aria-hidden>
-                <Wordmark />
-              </span>
-            ) : (
-              <Wordmark shared={PLAY_INTRO} />
-            )}
-            <UnitToggle units={units} onChange={setUnits} />
-          </div>
-        </header>
-
-        <div className="flex-1 space-y-5 px-5 pb-6 pt-2 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain lg:[mask-image:linear-gradient(to_bottom,black_calc(100%-28px),transparent)]">
-          {editing || !trip ? (
-            <>
-              {state.status === 'idle' && <Intro />}
-              <TripForm key={formKey} initial={trip} busy={state.status === 'loading'} units={units} onSubmit={start} />
-            </>
-          ) : (
-            <TripSummary trip={trip} onEdit={() => setEditing(true)} />
-          )}
-
-          <Status state={state} onRetry={() => trip && start(trip)} />
-
-          {plan && verdict && evaluation && (
-            <Suspense fallback={<div className="shimmer h-64 rounded-[22px]" />}>
-              <PlanPanels
-                plan={plan}
-                verdict={verdict}
-                evaluation={evaluation}
-                offset={offset}
-                journeyIndex={journeyIndex}
-                onOffset={setOffset}
-                onSelectJourney={setPinned}
-                onReset={() => setSelection({ plan, offset: plan.recommended.offset, pinned: null })}
-                lens={lens}
-                onLens={setLens}
-                stops={stops}
-                supply={supply}
-                story={story}
-                trip={trip}
-                units={units}
-                inlineChart={isDesktop ? null : tripView}
-              />
-            </Suspense>
-          )}
-
-          {state.status === 'idle' && <Starters recent={recent} onPick={pick} />}
-        </div>
-
-        <footer className="px-5 pb-4 pt-2 text-[11px] leading-relaxed text-ink-3">
-          Guidance, not a guarantee. Check official warnings before you go. Forecasts{' '}
-          <a className="underline decoration-line underline-offset-2 hover:text-ink" href="https://open-meteo.com" target="_blank" rel="noreferrer">Open-Meteo</a>
-          {' · '}Routes{' '}
-          <a className="underline decoration-line underline-offset-2 hover:text-ink" href="https://project-osrm.org" target="_blank" rel="noreferrer">OSRM</a>
-          {' · '}Terrain{' '}
-          <a className="underline decoration-line underline-offset-2 hover:text-ink" href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noreferrer">AWS Terrain Tiles</a>
-          {' · '}Map data © OpenStreetMap contributors
-        </footer>
-      </motion.aside>
+      <AnimatePresence>
+        {idle && !intro && <Hero key="hero" composer={composer} recent={recent} units={units} onPick={pick} brand={brand} delay={0.1} isDesktop={isDesktop} />}
+      </AnimatePresence>
 
       <AnimatePresence>
-        {isDesktop && plan && (
-          <motion.section
-            key="chart"
-            initial={{ opacity: 0, y: 40 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 40 }}
-            transition={{ ...SPRING.travel, delay: 0.25 }}
-            className="glass absolute bottom-4 right-4 z-[600] rounded-[26px] px-3 pt-3"
-            style={{ left: PANEL_W + GAP * 2, height: CHART_H }}
+        {!idle && (
+          <motion.aside
+            key="planner"
+            id="planner"
+            aria-label="Your journey"
+            initial={reduce || intro ? false : { opacity: 0, x: isDesktop ? -28 : 0, y: isDesktop ? 0 : 40 }}
+            animate={{ opacity: 1, x: 0, y: 0 }}
+            transition={SPRING.travel}
+            className="relative z-20 mt-[44dvh] flex flex-col rounded-t-[28px] bg-panel shadow-[0_-24px_50px_-28px_rgb(var(--shadow)/0.5)] md:mx-auto md:w-full md:max-w-[720px] lg:glass lg:absolute lg:bottom-4 lg:left-4 lg:top-4 lg:mt-0 lg:mx-0 lg:w-[420px] lg:max-w-none lg:rounded-[28px] lg:bg-transparent"
           >
-            <div className="h-full pb-2">{tripView}</div>
-          </motion.section>
+            <header className="px-4 pb-3 pt-3 sm:px-5 lg:pt-5">
+              <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-line lg:hidden" aria-hidden />
+              <div className="flex min-h-11 items-center justify-between">{brand}</div>
+            </header>
+
+            <div className="flex-1 space-y-5 px-4 pb-6 pt-1 sm:px-5 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain lg:[mask-image:linear-gradient(to_bottom,black_calc(100%-32px),transparent)]">
+              {editing || !trip ? (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h2 className="title text-ink">
+                      Change <em>the trip</em>
+                    </h2>
+                    {trip && (
+                      <button
+                        type="button"
+                        onClick={() => setEditing(false)}
+                        aria-label="Keep the current trip"
+                        className="press grid size-9 place-items-center rounded-full text-ink-2 hover:bg-line-2/70 hover:text-ink"
+                      >
+                        <XIcon size={15} weight="bold" />
+                      </button>
+                    )}
+                  </div>
+                  <TripForm key={formKey} initial={trip} busy={state.status === 'loading'} units={units} onSubmit={start} />
+                </div>
+              ) : (
+                <JourneyHeader
+                  trip={trip}
+                  plan={plan}
+                  units={units}
+                  onEdit={() => setEditing(true)}
+                  savedMs={state.status === 'ready' ? state.savedMs : undefined}
+                  onSaveOffline={
+                    plan
+                      ? () =>
+                          saveTrip({
+                            trip,
+                            plan,
+                            stops: stops.status === 'ready' && plan.journeys[journeyIndex] ? { journeyId: plan.journeys[journeyIndex].id, list: stops.stops } : null,
+                          })
+                      : undefined
+                  }
+                />
+              )}
+
+              {state.status === 'loading' && <PlanLoader state={state} />}
+              {state.status === 'error' && <PlanError state={state} onRetry={() => start(state.trip)} onEdit={() => setEditing(true)} />}
+
+              {plan && verdict && evaluation && (
+                <Suspense fallback={<div className="shimmer h-64 rounded-[20px]" />}>
+                  <PlanPanels
+                    plan={plan}
+                    verdict={verdict}
+                    evaluation={evaluation}
+                    offset={offset}
+                    journeyIndex={journeyIndex}
+                    onOffset={setOffset}
+                    onSelectJourney={setPinned}
+                    onReset={() => setSelection({ plan, offset: plan.recommended.offset, pinned: null })}
+                    lens={lens}
+                    onLens={setLens}
+                    stops={stops}
+                    supply={supply}
+                    story={story}
+                    trip={trip}
+                    units={units}
+                    docked={isDesktop}
+                    onFocus={onFocus}
+                    shownBreak={shownBreak}
+                    onShowBreak={onShowBreak}
+                    onRefresh={() => {
+                      // A refresh means a new read: drop cached cells so every point is fetched again.
+                      weather.clear();
+                      if (trip) start(trip);
+                    }}
+                    inlineChart={
+                      isDesktop ? null : (
+                        <Suspense fallback={<div className="shimmer h-full rounded-[18px]" />}>
+                          <TripView plan={plan} journeyIndex={journeyIndex} offset={offset} onOffset={setOffset} units={units} pause={shownBreak?.paused.pause} />
+                        </Suspense>
+                      )
+                    }
+                  />
+                </Suspense>
+              )}
+            </div>
+
+            <footer className="px-4 pb-4 pt-2 text-[11px] leading-relaxed text-ink-3 sm:px-5">
+              Guidance, not a guarantee. Check official warnings before you go. Data sources are listed in settings.
+            </footer>
+          </motion.aside>
         )}
       </AnimatePresence>
 
+      <AnimatePresence>
+        {isDesktop && plan && (
+          <Suspense key="dock" fallback={null}>
+            <TimeDock
+              plan={plan}
+              journeyIndex={journeyIndex}
+              offset={offset}
+              onOffset={setOffset}
+              units={units}
+              expanded={dockOpen}
+              onExpanded={setDockOpen}
+              pause={shownBreak?.paused.pause}
+              style={{ left: PANEL_W + GAP * 2, right: GAP, bottom: GAP }}
+            />
+          </Suspense>
+        )}
+      </AnimatePresence>
+
+      {/* Phones and tablets: in the sheet's header row (it scrolls with the sheet). Desktop: top right over the map. */}
+      <div className="absolute right-4 top-[calc(44dvh+20px)] z-30 md:right-[max(16px,calc(50%-344px))] lg:right-4 lg:top-4">
+        <Settings units={units} onUnits={setUnits} onReplayIntro={replayIntro} />
+      </div>
+
       <AnimatePresence>{intro && <Splash key="splash" onDone={() => setIntro(false)} />}</AnimatePresence>
     </div>
-  );
-}
-
-function UnitToggle({ units, onChange }: Readonly<{ units: UnitSystem; onChange: (u: UnitSystem) => void }>) {
-  return (
-    <div className="relative flex items-center rounded-xl bg-bg/70 p-0.5 text-xs shadow-[inset_0_0_0_1px_var(--line-2)]" role="radiogroup" aria-label="Units">
-      {(['metric', 'imperial'] as const).map((u) => (
-        <button
-          key={u}
-          type="button"
-          role="radio"
-          aria-checked={units === u}
-          onClick={() => onChange(u)}
-          className={`press relative rounded-[10px] px-2.5 py-1 font-medium ${units === u ? 'text-bg' : 'text-ink-2 hover:text-ink'}`}
-        >
-          {units === u && (
-            <motion.span layoutId="unit-pill" className="absolute inset-0 rounded-[10px] bg-ink" transition={SPRING.snap} aria-hidden />
-          )}
-          <span className="relative">{u === 'metric' ? 'km' : 'mi'}</span>
-        </button>
-      ))}
-    </div>
-  );
-}
-
-function Intro() {
-  return (
-    <div className="pb-1 pt-1">
-      <h1 className="display pb-1 text-[38px] leading-[1.04] text-ink">
-        <KineticWords text="Know when to leave," />{' '}
-        <em className="text-ink-3">
-          <KineticWords text="and which way." delay={0.3} />
-        </em>
-      </h1>
-      <p className="mt-3 max-w-[38ch] text-[14px] leading-relaxed text-ink-2 [text-wrap:pretty]">
-        Weather, air, daylight, heat and hill roads along your route, read for the hour you reach each
-        stretch, across every departure in the next two days.
-      </p>
-    </div>
-  );
-}
-
-function TripSummary({ trip, onEdit }: Readonly<{ trip: TripRequest; onEdit: () => void }>) {
-  const Icon = MODE_ICON[trip.mode];
-  return (
-    <div className="flex items-center gap-3 rounded-[18px] bg-raised px-3.5 py-3 shadow-[inset_0_0_0_1px_var(--line-2)]">
-      <span className="grid size-10 shrink-0 place-items-center rounded-[12px] bg-ink text-bg">
-        <Icon size={20} weight="fill" aria-label={MODES[trip.mode].label} />
-      </span>
-      <div className="min-w-0 flex-1 text-sm">
-        <div className="truncate font-semibold text-ink">{formatPlace(trip.from)}</div>
-        <div className="truncate text-ink-3">to {formatPlace(trip.to)}</div>
-      </div>
-      <button type="button" onClick={onEdit} className="press inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-brand hover:bg-line-2">
-        <PencilSimpleIcon size={12} /> Edit
-      </button>
-    </div>
-  );
-}
-
-const STAGE_TEXT = {
-  routes: 'Finding routes',
-  forecast: 'Reading the hourly forecast at every checkpoint',
-} as const;
-
-function Status({ state, onRetry }: Readonly<{ state: PlanState; onRetry: () => void }>) {
-  if (state.status === 'loading') {
-    return (
-      <div className="space-y-4" role="status">
-        <div className="rounded-[22px] bg-raised p-5 shadow-[inset_0_0_0_1px_var(--line-2)]">
-          <RouteTracer />
-          <div className="shimmer mt-4 h-4 w-16 rounded-md" />
-          <div className="shimmer mt-3 h-9 w-3/4 rounded-lg" />
-          <div className="shimmer mt-3 h-3 w-full rounded" />
-          <div className="shimmer mt-2 h-3 w-2/3 rounded" />
-          <div className="mt-5 space-y-2.5 border-t border-line-2 pt-4">
-            {(['routes', 'forecast'] as const).map((s) => {
-              const done = s === 'routes' && state.stage === 'forecast';
-              const active = s === state.stage;
-              return (
-                <div key={s} className={`flex items-center gap-2.5 text-sm ${active ? 'text-ink' : 'text-ink-3'}`}>
-                  <span className={`size-2 rounded-full ${active ? 'animate-pulse bg-brand' : done ? 'bg-risk-0' : 'bg-line'}`} />
-                  {STAGE_TEXT[s]}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-        <div className="shimmer h-36 rounded-[22px]" />
-      </div>
-    );
-  }
-  if (state.status === 'error') {
-    return (
-      <div className="rounded-[22px] bg-raised p-4 shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--risk-3)_40%,transparent)]" role="alert">
-        <div className="flex gap-2.5">
-          <WarningCircleIcon size={18} weight="fill" className="mt-0.5 shrink-0 text-risk-3" />
-          <div className="text-sm text-ink">{state.message}</div>
-        </div>
-        {state.retryable && (
-          <button type="button" onClick={onRetry} className="press mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-brand hover:underline">
-            <ArrowClockwiseIcon size={12} /> Try again
-          </button>
-        )}
-      </div>
-    );
-  }
-  return null;
-}
-
-function Starters({ recent, onPick }: Readonly<{ recent: TripRequest[]; onPick: (t: TripRequest) => void }>) {
-  const items = [
-    ...recent.slice(0, 2).map((t) => ({ title: 'Recent', trip: t })),
-    ...EXAMPLES.filter((e) => !recent.some((r) => tripToSearch(r) === tripToSearch(e.trip))),
-  ].slice(0, 4);
-  return (
-    <section>
-      <h3 className="mb-2.5 text-[15px] font-semibold tracking-[-0.01em] text-ink">Or try one</h3>
-      <motion.ul variants={stagger} initial="hidden" animate="show" className="grid grid-cols-2 gap-2">
-        {items.map(({ title, trip }) => {
-          const Icon = MODE_ICON[trip.mode];
-          return (
-            <motion.li key={tripToSearch(trip)} variants={rise}>
-              <button
-                type="button"
-                onClick={() => onPick(trip)}
-                className="press group flex h-full w-full flex-col rounded-[18px] bg-raised/70 p-3 text-left shadow-[inset_0_0_0_1px_var(--line-2)] hover:-translate-y-0.5 hover:bg-raised hover:shadow-[inset_0_0_0_1px_var(--line),0_14px_28px_-18px_rgb(var(--shadow)/0.6)]"
-              >
-                <span className="flex items-center justify-between">
-                  <Icon size={18} weight="duotone" className="text-ink-2" />
-                  <ArrowRightIcon size={13} className="text-ink-3 opacity-0 transition-opacity group-hover:opacity-100" />
-                </span>
-                <span className="mt-3 text-[13px] font-semibold leading-snug text-ink">
-                  {trip.from.name} <span className="text-ink-3">→</span> {trip.to.name}
-                </span>
-                <span className="mt-0.5 text-[11px] text-ink-3">{title}</span>
-              </button>
-            </motion.li>
-          );
-        })}
-      </motion.ul>
-    </section>
-  );
-}
-
-
-/** Loading, in the brand's own terms: a road being traced between two ends, over and over. */
-function RouteTracer() {
-  const d = 'M6 26 C 60 26 70 8 120 10 S 190 30 240 18 S 300 6 334 12';
-  return (
-    <svg viewBox="0 0 340 36" className="h-9 w-full" aria-hidden>
-      <path d={d} fill="none" stroke="var(--line)" strokeWidth={5} strokeLinecap="round" />
-      <motion.path
-        d={d}
-        fill="none"
-        stroke="var(--brand)"
-        strokeWidth={2.5}
-        strokeLinecap="round"
-        initial={{ pathLength: 0, pathOffset: 0 }}
-        animate={{ pathLength: [0, 0.45, 0], pathOffset: [0, 0.3, 1] }}
-        transition={{ duration: 1.8, ease: EASE.route, repeat: Infinity }}
-      />
-      <circle cx={6} cy={26} r={4} fill="var(--ink)" />
-      <circle cx={334} cy={12} r={4} fill="var(--raised)" stroke="var(--ink)" strokeWidth={2} />
-    </svg>
   );
 }
