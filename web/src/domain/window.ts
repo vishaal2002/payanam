@@ -12,7 +12,7 @@ import { isSunGlare } from './sun';
 const HOUR = 3_600_000;
 export const WINDOW_HOURS = 48;
 /** Never ask for more forecast points than this per plan. */
-const MAX_POINTS = 240;
+const MAX_POINTS = 160;
 
 export interface ForecastAssignment {
   points: { lat: number; lng: number }[];
@@ -48,11 +48,12 @@ const MAX_UTC_AHEAD_H = 14;
 
 /**
  * Forecast models resolve roughly 10 to 25 km over India. On long trips, forecast points closer than
- * that buy duplicate data at one metered call each, so the grid widens with the distance.
+ * that buy duplicate data at one metered call each, so the grid widens with the distance (0.2° is
+ * about 22 km, 0.25° about 28 km). Checkpoints stay where they are; only the forecast cell is shared.
  */
 export function forecastGridFor(modeGridDeg: number, distanceKm: number): number {
-  if (distanceKm > 400) return Math.max(modeGridDeg, 0.2);
-  if (distanceKm > 150) return Math.max(modeGridDeg, 0.15);
+  if (distanceKm > 400) return Math.max(modeGridDeg, 0.25);
+  if (distanceKm > 150) return Math.max(modeGridDeg, 0.2);
   return modeGridDeg;
 }
 
@@ -240,7 +241,39 @@ export function recommend(evaluations: Evaluation[][], journeys: Journey[], dead
   const best = candidates
     .filter((e) => e.offset === earliest)
     .sort((a, b) => compareEvaluations(a, b, journeys))[0]!;
-  return { journeyIndex: best.journeyIndex, offset: best.offset };
+  const sooner = notWorthTheWait(all, best, journeys);
+  return sooner ?? { journeyIndex: best.journeyIndex, offset: best.offset };
+}
+
+/**
+ * A wait has to be worth it. When the calmest departure is Low but hours away, and an earlier one is
+ * only Moderate, sitting at home for longer than the drive itself isn't good advice: six hours'
+ * wait for a 50-minute drive in light darkness. Then the soonest Moderate departure is the pick, and
+ * the verdict mentions the calmer one. High and worse are always worth waiting out.
+ */
+export const WAIT_WORTH_DRIVES = 2;
+const MIN_WORTH_WAIT_MS = HOUR;
+
+function notWorthTheWait(all: Evaluation[], best: Evaluation, journeys: Journey[]): { journeyIndex: number; offset: number } | null {
+  if (best.worst !== 0 || best.offset === 0) return null;
+  const firstMs = Math.min(...all.map((e) => e.departMs));
+  const waitMs = best.departMs - firstMs;
+  const driveMs = journeys[best.journeyIndex]!.totalS * 1000;
+  if (waitMs <= Math.max(MIN_WORTH_WAIT_MS, WAIT_WORTH_DRIVES * driveMs)) return null;
+  const moderate = all.filter((e) => e.worst === 1 && e.offset < best.offset);
+  if (!moderate.length) return null;
+  const soonest = Math.min(...moderate.map((e) => e.offset));
+  const pick = moderate.filter((e) => e.offset === soonest).sort((a, b) => compareEvaluations(a, b, journeys))[0]!;
+  return { journeyIndex: pick.journeyIndex, offset: pick.offset };
+}
+
+/** The calmest departure, however long the wait: what the verdict offers when the pick didn't wait for it. */
+export function calmestDeparture(plan: Pick<Plan, 'evaluations' | 'journeys'>): Evaluation {
+  const all = plan.evaluations.flat();
+  const mildest = Math.min(...all.map((e) => e.worst));
+  const calm = all.filter((e) => e.worst === mildest);
+  const earliest = Math.min(...calm.map((e) => e.offset));
+  return calm.filter((e) => e.offset === earliest).sort((a, b) => compareEvaluations(a, b, plan.journeys))[0]!;
 }
 
 /** Whether a departure (on its best route) gets there by the deadline. True when there's none. */

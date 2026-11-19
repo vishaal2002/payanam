@@ -8,6 +8,7 @@ import { clockHero, clockParts, duration } from '../../lib/format';
 import { riskVar } from '../../lib/riskStyle';
 import { MarginGauge } from '../ui/MarginGauge';
 import { KineticWords } from '../ui/motion';
+import type { ReactNode } from 'react';
 import { CalendarButton } from './CalendarButton';
 
 interface VerdictCardProps {
@@ -18,6 +19,8 @@ interface VerdictCardProps {
   onReset: () => void;
   /** Where the trip ends, for the calendar reminder. */
   destination: string;
+  /** More things to do with this departure, beside the reminder (open in a map app, the journey card). */
+  actions?: ReactNode;
 }
 
 const TONE: Record<Verdict['tone'], { label: string; icon: Icon }> = {
@@ -31,7 +34,7 @@ const TONE: Record<Verdict['tone'], { label: string; icon: Icon }> = {
  * The answer, first and largest. Under it, the journey ribbon: the departure you're looking at,
  * drawn as one line from leave to arrive, coloured by what you'd meet on each stretch.
  */
-export function VerdictCard({ plan, verdict, selected, isRecommended, onReset, destination }: Readonly<VerdictCardProps>) {
+export function VerdictCard({ plan, verdict, selected, isRecommended, onReset, destination, actions }: Readonly<VerdictCardProps>) {
   const tone = `var(--tone-${verdict.tone})`;
   const { label, icon: ToneIcon } = TONE[verdict.tone];
   // "Wait" verdicts lead with the time itself: it's the answer, so it gets the hero type.
@@ -41,6 +44,8 @@ export function VerdictCard({ plan, verdict, selected, isRecommended, onReset, d
   const dayWords: Record<string, string> = { Today: 'today', Tomorrow: 'tomorrow' };
   const whenDay = dayWords[recDay] ?? `on ${recDay}`;
   const waitFor = duration((rec.departMs - plan.createdMs) / 1000);
+  // Said together, so the wait can't be read as the trip: "6h 25m from now, then a 50m trip".
+  const tripFor = duration(plan.journeys[rec.journeyIndex]!.totalS);
   const leave = clockParts(selected.departMs, plan.createdMs);
 
   return (
@@ -67,7 +72,7 @@ export function VerdictCard({ plan, verdict, selected, isRecommended, onReset, d
                 {hero.period && <span className="text-[20px] font-[560] tracking-[-0.01em] text-ink-2">{hero.period}</span>}
               </span>
               <span className="mt-2 block font-mono text-[11.5px] tnum text-ink-3" aria-hidden>
-                in {waitFor}
+                {waitFor} from now, then a {tripFor} trip
               </span>
             </h2>
           ) : (
@@ -101,6 +106,7 @@ export function VerdictCard({ plan, verdict, selected, isRecommended, onReset, d
             details: [`${verdict.headline.replace(/\.$/, '')}.`, `Worst you'd meet leaving then: ${RISK_LEVELS[selected.worst].toLowerCase()}.`],
           }}
         />
+        {actions}
         {!isRecommended && (
           <button
             type="button"

@@ -1,54 +1,87 @@
 import { ArrowClockwiseIcon, PencilSimpleIcon, WarningCircleIcon } from '@phosphor-icons/react';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion, useTransform, type MotionValue } from 'motion/react';
+import { useEffect } from 'react';
 import type { PlanState } from '../../hooks/usePlan';
 import { EASE, SPRING } from '../../lib/motion';
+import { MiniAuto } from '../brand/MiniAuto';
 
 const DOTS = 15;
+/** The row of pulli, in the drawing's units: 300 wide, 72 tall, the road wavering around y = 52. */
+const W = 300;
+const H = 72;
+const X0 = 10;
+const SPAN = 280;
+const STEP = SPAN / (DOTS - 1);
+const roadY = (x: number) => 52 + Math.sin(((x - X0) / STEP) * 0.9) * 7;
+const slopeDeg = (x: number) => (Math.atan(Math.cos(((x - X0) / STEP) * 0.9) * (0.9 / STEP) * 7) * 180) / Math.PI;
+const ROAD = Array.from({ length: 71 }, (_, i) => {
+  const x = X0 + (i / 70) * SPAN;
+  return `${i ? 'L' : 'M'}${x.toFixed(1)} ${roadY(x).toFixed(2)}`;
+}).join(' ');
+/** Where each dot sits along the drive, 0 to 1. */
+const AT = Array.from({ length: DOTS }, (_, i) => i / (DOTS - 1));
+
+/** A pulli the auto has rolled over: it lights, with a little pop. */
+function Dot({ i, progress }: Readonly<{ i: number; progress: MotionValue<number> }>) {
+  const at = AT[i]!;
+  const scale = useTransform(progress, [at - 0.012, at + 0.006, at + 0.03], [0, 1.35, 1]);
+  const x = X0 + i * STEP;
+  return (
+    <>
+      <circle cx={x} cy={roadY(x)} r={2} fill="var(--line)" />
+      <motion.circle cx={x} cy={roadY(x)} r={3.2} fill="var(--brand)" stroke="var(--raised)" strokeWidth={1.5} style={{ scale, transformBox: 'fill-box', transformOrigin: 'center' }} />
+    </>
+  );
+}
 
 /**
- * Loading, in the brand's own terms: a line drawn through a row of pulli. The first half lights
- * while routes are found, the second while the forecast is read at each checkpoint.
+ * Loading, in the brand's own terms: the auto from the reveal drives a line through a row of pulli,
+ * lighting each dot as it rolls over it. It covers the first half while routes are found, waits
+ * there with the engine running, and drives on while the forecast is read at each checkpoint.
  */
 export function PlanLoader({ state }: Readonly<{ state: Extract<PlanState, { status: 'loading' }> }>) {
   const reduce = useReducedMotion();
   const forecast = state.stage === 'forecast';
   const text = forecast ? 'Reading the hourly forecast at every checkpoint' : `Finding roads from ${state.trip.from.name} to ${state.trip.to.name}`;
-  const lit = forecast ? DOTS : Math.ceil(DOTS / 2);
+
+  const progress = useMotionValue(0);
+  useEffect(() => {
+    // A quick run to the stage's mark, then a slow creep, so a long wait never looks stuck.
+    const [mark, creep] = forecast ? [0.88, 0.97] : [0.42, 0.5];
+    if (reduce) {
+      progress.set(creep);
+      return;
+    }
+    let c = animate(progress, mark, { duration: 1.5, ease: EASE.glide });
+    void c.then(() => {
+      c = animate(progress, creep, { duration: 10, ease: 'easeOut' });
+    });
+    return () => c.stop();
+  }, [forecast, reduce, progress]);
+
+  const x = useTransform(progress, (p) => X0 + p * SPAN);
+  const left = useTransform(x, (v) => `${(v / W) * 100}%`);
+  const top = useTransform(x, (v) => `${(roadY(v) / H) * 100}%`);
+  const rotate = useTransform(x, slopeDeg);
+  const travel = useTransform(progress, (p) => p * 330);
+  // A small hop over every dot it lights.
+  const hop = useTransform(progress, (p) => AT.reduce((s, a) => s + Math.exp(-(((p - a) / 0.01) ** 2)), 0) * 0.35);
 
   return (
     <div role="status" aria-live="polite" className="space-y-4">
       <div className="tile overflow-hidden rounded-[20px] p-5">
-        <svg viewBox={`0 0 ${DOTS * 20} 40`} className="h-10 w-full" aria-hidden>
-          {Array.from({ length: DOTS }, (_, i) => (
-            <circle key={`g${i}`} cx={10 + i * 20} cy={20 + Math.sin(i * 0.9) * 8} r={2} fill="var(--line)" />
-          ))}
-          <motion.path
-            d={Array.from({ length: DOTS }, (_, i) => `${i ? 'L' : 'M'}${10 + i * 20} ${(20 + Math.sin(i * 0.9) * 8).toFixed(1)}`).join(' ')}
-            fill="none"
-            stroke="var(--brand)"
-            strokeWidth={2}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            initial={{ pathLength: 0 }}
-            animate={{ pathLength: lit / DOTS }}
-            transition={{ duration: reduce ? 0 : 1.6, ease: EASE.glide }}
-          />
-          {Array.from({ length: lit }, (_, i) => (
-            <motion.circle
-              key={`l${i}`}
-              cx={10 + i * 20}
-              cy={20 + Math.sin(i * 0.9) * 8}
-              r={3.2}
-              fill="var(--brand)"
-              stroke="var(--raised)"
-              strokeWidth={1.5}
-              initial={reduce ? false : { scale: 0 }}
-              animate={{ scale: 1 }}
-              style={{ transformBox: 'fill-box', transformOrigin: 'center' }}
-              transition={{ ...SPRING.snap, delay: reduce ? 0 : (i % Math.ceil(DOTS / 2)) * 0.1 }}
-            />
-          ))}
-        </svg>
+        <div className="relative" style={{ aspectRatio: `${W} / ${H}` }} aria-hidden>
+          <svg viewBox={`0 0 ${W} ${H}`} className="absolute inset-0 h-full w-full overflow-visible">
+            <path d={ROAD} fill="none" stroke="var(--line-2)" strokeWidth={2} strokeLinecap="round" strokeDasharray="1 7" />
+            <motion.path d={ROAD} fill="none" stroke="var(--brand)" strokeWidth={2} strokeLinecap="round" style={{ pathLength: progress }} />
+            {AT.map((_, i) => (
+              <Dot key={i} i={i} progress={progress} />
+            ))}
+          </svg>
+          <motion.span className="absolute block" style={{ left, top, rotate, x: '-50%', y: '-95%', transformOrigin: '50% 95%' }}>
+            <MiniAuto width={52} travel={travel} hop={hop} honk={forecast ? 1 : 0} />
+          </motion.span>
+        </div>
         <div className="mt-4 h-[22px] overflow-hidden">
           <AnimatePresence mode="popLayout" initial={false}>
             <motion.p

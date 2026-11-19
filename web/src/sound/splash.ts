@@ -2,6 +2,7 @@
  * The reveal's score: an auto rickshaw arriving, heard. Every cue is placed from the splash's own
  * timeline (lib/splash), so each sound lands on the frame it belongs to:
  *
+ *   0.00  Before dawn: crickets.
  *   0.04  Off-screen left, the fare meter's flag goes down: clack.
  *   0.16  The driver pulls the starter lever twice; the single cylinder catches, dug-dug-dug.
  *   0.50  The auto pulls in. Engine rate, load, the tyres and the banner's flapping follow its speed,
@@ -31,7 +32,7 @@ import {
   routeProgressAt,
   routeTimeAt,
 } from '../lib/splash';
-import { autoEngine, birds, bulbHorn, flutter, jingle, lever, meterFlag, seam, squeak, thump, whee, whoosh, type Bus } from './voices';
+import { autoEngine, birds, bulbHorn, crickets, flutter, jingle, lever, meterFlag, seam, squeak, thump, whee, whoosh, type Bus } from './voices';
 
 export interface Cue {
   /** Seconds after the splash starts. */
@@ -97,6 +98,8 @@ export function splashCues(reduce: boolean): Cue[] {
   const engineDur = ENGINE_END - ENGINE_ON;
   const cues: Cue[] = [
     { at: FLAG_AT, name: 'meter flag', play: (b, t) => meterFlag(b, t, { pan: panAt(0) }) },
+    { at: 0.02, name: 'crickets', play: (b, t) => crickets(b, t, { gain: 0.016, pan: -0.4, chirps: 3 }) },
+    { at: 0.9, name: 'crickets', play: (b, t) => crickets(b, t, { gain: 0.012, pan: 0.5, chirps: 2 }) },
     { at: LEVER_AT, name: 'lever', play: (b, t) => lever(b, t, { pan: panAt(0) }) },
     {
       at: ENGINE_ON,

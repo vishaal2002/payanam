@@ -2,7 +2,7 @@ import { clock, distance, duration, type UnitSystem } from '../lib/format';
 import { RISK_LEVELS, type RiskLevel } from './modes';
 import { PASS_BY_ID } from './passes';
 import type { Factor } from './risk';
-import { bestRouteAt, recommend, type Evaluation, type Plan, type Reading } from './window';
+import { bestRouteAt, calmestDeparture, recommend, type Evaluation, type Plan, type Reading } from './window';
 
 export type VerdictTone = 'go' | 'care' | 'wait' | 'hold';
 
@@ -42,6 +42,19 @@ export function worstStretch(e: Evaluation): { factor: string; first: Reading; k
 }
 
 const levelWord = (l: RiskLevel) => RISK_LEVELS[l].toLowerCase();
+
+/**
+ * When the pick didn't wait for a calmer departure because the wait would outlast the trip, say so,
+ * so the choice is the traveller's: "Leaving at 6:30 makes it low, but that's a 6h 25m wait for a
+ * 50m trip."
+ */
+function calmerLater(plan: Plan, rec: Evaluation): string {
+  const calm = calmestDeparture(plan);
+  if (calm.worst >= rec.worst || calm.offset <= rec.offset) return '';
+  const wait = duration((calm.departMs - plan.createdMs) / 1000);
+  const trip = duration(plan.journeys[rec.journeyIndex]!.totalS);
+  return ` Leaving at ${clock(calm.departMs, plan.createdMs)} makes it ${levelWord(calm.worst)}, but that’s a ${wait} wait for a ${trip} trip.`;
+}
 
 /** "18 km in", or "from the start" when it begins at the door. */
 const into = (km: number, units: UnitSystem, lead = '') => (km < 1 ? 'from the start' : `${lead}${distance(km, units)} in`);
@@ -90,7 +103,7 @@ export function verdictFor(plan: Plan, units: UnitSystem): Verdict {
         units,
         'from ',
       )}, around ${clock(s.first.etaMs, plan.createdMs)}.${
-        rec.worst >= 2 ? ` Waiting up to ${window} h doesn’t improve on this.` : ''
+        rec.worst >= 2 ? ` Waiting up to ${window} h doesn’t improve on this.` : calmerLater(plan, rec)
       }`,
     };
   }
@@ -100,9 +113,11 @@ export function verdictFor(plan: Plan, units: UnitSystem): Verdict {
   return {
     tone: 'wait',
     headline: `Leave ${clock(rec.departMs, plan.createdMs)}`,
-    detail: s
-      ? `Leaving now meets ${levelWord(now.worst)} ${s.factor} ${into(s.first.checkpoint.km, units)}. Waiting ${wait} brings the worst down to ${levelWord(rec.worst)}.`
-      : `Waiting ${wait} brings the worst down to ${levelWord(rec.worst)}.`,
+    detail: `${
+      s
+        ? `Leaving now meets ${levelWord(now.worst)} ${s.factor} ${into(s.first.checkpoint.km, units)}. Waiting ${wait} brings the worst down to ${levelWord(rec.worst)}.`
+        : `Waiting ${wait} brings the worst down to ${levelWord(rec.worst)}.`
+    }${calmerLater(plan, rec)}`,
   };
 }
 

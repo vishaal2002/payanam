@@ -1,5 +1,5 @@
 import { motion, useTransform, type MotionValue } from 'motion/react';
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 
 /**
  * An Indian auto rickshaw, side on and facing right: yellow tub with a green stripe, black canvas
@@ -44,6 +44,13 @@ export interface AutoMotion {
   running: boolean;
   /** Reduced motion: still, nobody waves. */
   still: boolean;
+  /** Headlamp beam on the road ahead, 0 to 1. Night driving only. */
+  beam?: MotionValue<number>;
+  /**
+   * The parent mirrors the drawing to face left: the painted Tamil on the tub is mirrored back so it
+   * still reads.
+   */
+  flip?: boolean;
 }
 
 function Wheel({ cx, cy, r, angle }: Readonly<{ cx: number; cy: number; r: number; angle: MotionValue<number> }>) {
@@ -110,7 +117,8 @@ function Laugh({ x, y, mouth = 'open' }: Readonly<{ x: number; y: number; mouth?
   );
 }
 
-export function AutoRickshaw({ wheel, lift, bounce, honk, running, still, className = '', children }: Readonly<AutoMotion & { className?: string; children?: ReactNode }>) {
+export function AutoRickshaw({ wheel, lift, bounce, honk, running, still, beam, flip = false, className = '', children }: Readonly<AutoMotion & { className?: string; children?: ReactNode }>) {
+  const beamId = `beam-${useId().replace(/[^\w-]/g, '')}`;
   const up = useTransform(lift, (v) => -v);
   const bob = useTransform(bounce, (v) => -v);
   const bulb = useTransform(honk, [0, 1], [1, 0.72]);
@@ -136,6 +144,20 @@ export function AutoRickshaw({ wheel, lift, bounce, honk, running, still, classN
           />
         ))}
       </motion.g>
+
+      {beam && (
+        <motion.g style={{ y: up, opacity: beam }}>
+          <defs>
+            <linearGradient id={beamId} x1="0" x2="1" y1="0" y2="0">
+              <stop offset="0" stopColor="#fff4c2" stopOpacity={0.75} />
+              <stop offset="0.45" stopColor="#ffe9a3" stopOpacity={0.28} />
+              <stop offset="1" stopColor="#ffe9a3" stopOpacity={0} />
+            </linearGradient>
+          </defs>
+          {/* The lamp's throw: a cone that widens onto the road ahead. */}
+          <path d="M198 93 L560 96 L560 147 L198 101 Z" fill={`url(#${beamId})`} />
+        </motion.g>
+      )}
 
       <motion.g style={{ y: up }}>
         {/* Black canvas roof, rear panel and the pillar between passengers and driver. */}
@@ -210,7 +232,7 @@ export function AutoRickshaw({ wheel, lift, bounce, honk, running, still, classN
         <path d="M15 112 L203 112 L203.5 115 Q204 123 195 123 L23 123 Q15 123 15 115 Z" fill={C.bodyShade} />
         <path d="M15 100 L199 100 L200.6 105 L15 105 Z" fill={C.trim} />
         <path d="M23 85 L174 85" stroke="#ffe27a" strokeWidth={1.2} strokeLinecap="round" opacity={0.8} />
-        <text x={70} y={96} fontSize={10.5} fontWeight={600} fill={C.canopy} style={{ fontFamily: 'var(--font-tamil, "Noto Sans Tamil Variable", sans-serif)' }}>
+        <text x={89} y={96} textAnchor="middle" transform={flip ? 'translate(178 0) scale(-1 1)' : undefined} fontSize={10.5} fontWeight={600} fill={C.canopy} style={{ fontFamily: 'var(--font-tamil, "Noto Sans Tamil Variable", sans-serif)' }}>
           பயணம்
         </text>
         <rect x={6} y={116.5} width={11} height={4} rx={2} fill="#6b7177" />

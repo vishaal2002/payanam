@@ -1,12 +1,14 @@
 import {
+  AnimatePresence,
   animate,
   motion,
   useMotionValue,
+  useMotionValueEvent,
   useReducedMotion,
   useSpring,
   useTransform,
 } from 'motion/react';
-import { SpeakerHighIcon, SpeakerSlashIcon, SteeringWheelIcon } from '@phosphor-icons/react';
+import { MoonStarsIcon, SpeakerHighIcon, SpeakerSlashIcon, SteeringWheelIcon, SunHorizonIcon } from '@phosphor-icons/react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { config } from '../../config/env';
 import { useSound } from '../../hooks/useSound';
@@ -15,6 +17,10 @@ import { EASE, SPRING } from '../../lib/motion';
 import {
   BANNER_DROP,
   BREAKER,
+  CLOCK_FROM_MIN,
+  CLOCK_TO_MIN,
+  DAWN_AT,
+  DAWN_S,
   DRIVE_DELAY,
   DRIVE_S,
   HOLD_MS,
@@ -25,7 +31,6 @@ import {
   REDUCED_HOLD_MS,
   TAGLINE_AT,
   TAMIL_AT,
-  UNDERLINE_AT,
   hopAt,
   letterAt,
 } from '../../lib/splash';
@@ -35,15 +40,19 @@ import { BrandMark } from '../ui/Wordmark';
 import { AutoRickshaw } from './AutoRickshaw';
 
 /**
- * The brand reveal: "an auto brings the name".
+ * The brand reveal: "an auto brings the name, and the morning with it".
  *
- *   0.0s  The pulli (a kolam's dot lattice) ripples out. Off-screen, the meter flag goes down and
- *         the starter lever is pulled: you hear the auto before you see it.
- *   0.5   An auto rickshaw putters in from the left towing a cloth banner that reads "Payanam".
- *         Two passengers lean out laughing and waving. It hops a speed breaker on the way.
- *   2.1   It pulls up beside the milestone, which rises out of the road. Pom-pom on the horn.
+ *   0.0s  Before dawn. The pulli (a kolam's dot lattice) glimmers under a night sky and a clock in
+ *         the corner reads 5:41. Crickets; off-screen, the meter flag goes down and the starter
+ *         lever is pulled: you hear the auto before you see it.
+ *   0.5   An auto rickshaw putters in from the left, headlamp on, towing a cloth banner that reads
+ *         "Payanam". Its back wheel lays a kolam line through the pulli on the road, one unbroken
+ *         line, the way a kolam is drawn. Two passengers wave. It hops a speed breaker.
+ *   1.9   As it pulls up, the sky turns: the night lifts, a warm flare rises behind the name, the
+ *         headlamp is no longer needed and the clock stops at first light.
+ *   2.1   The milestone rises out of the road. Pom-pom on the horn.
  *   2.3   The ropes let go, the banner drops away, and the name it carried settles as the wordmark.
- *   2.6   A yellow road runs on under the name and writes பயணம் as it goes.
+ *   2.7   பயணம் is written under it.
  *   3.5   Hand-off: the auto drives off to the right, the mark and name fly into the planner, and
  *         the scene irises open from the milestone onto the live map underneath.
  *
@@ -59,6 +68,23 @@ const CLOTH = [
   'M0 3 Q 25 0 50 3 T 100 3 L 100 37 Q 75 40 50 37 T 0 37 Z',
   'M0 3 Q 25 6 50 3 T 100 3 L 100 37 Q 75 34 50 37 T 0 37 Z',
 ];
+
+/**
+ * The kolam the auto lays on the road: pulli in a row, and one line weaving over one dot and under
+ * the next. Two masks over plain fills, so both take the theme's colours.
+ */
+const tile = (shapes: string) => {
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 11'>${shapes}</svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+};
+const KOLAM_MASK = { maskRepeat: 'repeat-x', WebkitMaskRepeat: 'repeat-x', maskSize: '0.5em 100%', WebkitMaskSize: '0.5em 100%' } as const;
+const KOLAM_DOTS = {
+  ...KOLAM_MASK,
+  maskImage: tile("<circle cx='6' cy='5.5' r='1.5'/><circle cx='18' cy='5.5' r='1.5'/>"),
+  WebkitMaskImage: tile("<circle cx='6' cy='5.5' r='1.5'/><circle cx='18' cy='5.5' r='1.5'/>"),
+};
+const WEAVE = "<path d='M0 5.5 C3 5.5 3 1.2 6 1.2 S9 5.5 12 5.5 S15 9.8 18 9.8 S21 5.5 24 5.5' fill='none' stroke='black' stroke-width='1.5'/>";
+const KOLAM_LINE = { ...KOLAM_MASK, maskImage: tile(WEAVE), WebkitMaskImage: tile(WEAVE) };
 
 /** A little four-point sparkle of joy, popping above the passengers. */
 function Sparkle({ x, y, delay, size = 1 }: Readonly<{ x: number; y: number; delay: number; size?: number }>) {
@@ -100,6 +126,16 @@ function Reveal({ onDone }: Readonly<{ onDone: () => void }>) {
   const lagged = useSpring(lift, { stiffness: 380, damping: 9, mass: 0.7 });
   const bounce = useTransform(() => (lagged.get() - lift.get()) * 1.5);
   const breakerX = useTransform(() => -offset.get() * (1 - BREAKER));
+  // The trail stays put on the road while the auto that lays it moves on: it cancels the auto's travel.
+  const trailX = useTransform(autoX, (v) => -v);
+  const night = useMotionValue(still ? 0 : 0.93);
+  const beam = useMotionValue(still ? 0 : 1);
+  const minutes = useMotionValue(still ? CLOCK_TO_MIN : CLOCK_FROM_MIN);
+  const clock = useTransform(minutes, (m) => `${Math.floor(m / 60)}:${String(Math.floor(m % 60)).padStart(2, '0')}`);
+  const [day, setDay] = useState(still);
+  useMotionValueEvent(night, 'change', (v) => {
+    if (v < 0.45 && !day) setDay(true);
+  });
 
   const finish = useCallback(() => {
     if (done.current) return;
@@ -122,9 +158,10 @@ function Reveal({ onDone }: Readonly<{ onDone: () => void }>) {
   useLayoutEffect(() => {
     const r = autoRef.current?.getBoundingClientRect();
     if (!r) return;
-    offset.set(r.right + 24);
+    // The auto is already drawn at its start (shifted by autoX): measure where it parks without that shift.
+    offset.set(r.right - autoX.get() + 24);
     unit.set(r.width / AUTO_W);
-  }, [offset, unit]);
+  }, [offset, unit, autoX]);
 
   useEffect(() => {
     // The score and the drive start on the same instant, so every cue lands on its frame.
@@ -139,6 +176,9 @@ function Reveal({ onDone }: Readonly<{ onDone: () => void }>) {
             delay: HORN_AT[0],
             times: [0, 0.12, 0.42, 0.5, 0.62, 1],
           }),
+          animate(night, 0, { duration: DAWN_S, delay: DAWN_AT, ease: EASE.glide }),
+          animate(beam, 0, { duration: DAWN_S * 0.8, delay: DAWN_AT + 0.1, ease: 'easeOut' }),
+          animate(minutes, CLOCK_TO_MIN, { duration: DAWN_AT + DAWN_S, ease: [0.3, 0, 0.6, 1] }),
         ];
     const timer = window.setTimeout(finish, still ? REDUCED_HOLD_MS : HOLD_MS);
     const skip = () => finish();
@@ -149,7 +189,7 @@ function Reveal({ onDone }: Readonly<{ onDone: () => void }>) {
       window.removeEventListener('keydown', skip);
       s.dispose();
     };
-  }, [finish, progress, honk, still]);
+  }, [finish, progress, honk, night, beam, minutes, still]);
 
   const diag = typeof window === 'undefined' ? 2400 : Math.hypot(window.innerWidth, window.innerHeight) + 40;
   const late = (s: number) => (still ? 0 : s);
@@ -183,6 +223,50 @@ function Reveal({ onDone }: Readonly<{ onDone: () => void }>) {
       />
       {/* A soft pool of light where the name will land. */}
       <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_60%_45%_at_50%_52%,var(--bg)_30%,transparent_75%)]" />
+
+      {/* The night it starts in, lifting as the auto pulls up; then the first warm light, low behind the name. */}
+      {!still && (
+        <>
+          <motion.div
+            aria-hidden
+            className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,#060a1a_0%,#0c1430_52%,#1d2345_100%)]"
+            style={{ opacity: night }}
+            exit={{ opacity: 0, transition: { duration: 0.2 } }}
+          />
+          <motion.div
+            aria-hidden
+            className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_60%_42%_at_50%_64%,rgb(242_183_5/0.42),rgb(240_128_28/0.12)_45%,transparent_72%)]"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: [0, 1, 0] }}
+            exit={{ opacity: 0, transition: { duration: 0.2 } }}
+            transition={{ duration: 1.7, delay: DAWN_AT, times: [0, 0.3, 1], ease: 'easeOut' }}
+          />
+        </>
+      )}
+
+      {/* The hour, running to first light. Difference blending keeps it legible on night and on day. */}
+      <motion.p
+        aria-hidden
+        className="absolute left-5 top-5 inline-flex items-center gap-2 font-mono text-[12px] tnum text-white mix-blend-difference sm:left-7 sm:top-6"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: still ? 0 : [0, 0.85, 0.85, 0] }}
+        exit={{ opacity: 0, transition: { duration: 0.15 } }}
+        transition={{ duration: HOLD_MS / 1000 - 0.2, times: [0, 0.08, 0.82, 1] }}
+      >
+        <AnimatePresence mode="popLayout" initial={false}>
+          <motion.span
+            key={day ? 'sun' : 'moon'}
+            className="inline-flex"
+            initial={{ opacity: 0, y: 6, rotate: -30 }}
+            animate={{ opacity: 1, y: 0, rotate: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={SPRING.snap}
+          >
+            {day ? <SunHorizonIcon size={15} weight="duotone" /> : <MoonStarsIcon size={15} weight="duotone" />}
+          </motion.span>
+        </AnimatePresence>
+        <motion.span>{clock}</motion.span>
+      </motion.p>
 
       <div className="absolute inset-0 grid place-items-center px-4">
         <div className="relative flex flex-col items-start">
@@ -256,6 +340,13 @@ function Reveal({ onDone }: Readonly<{ onDone: () => void }>) {
 
             {/* The auto, with the ropes that tow the banner, parked beside the name. */}
             <motion.div ref={autoRef} className="relative ml-[0.3em] w-[2.3em] shrink-0 sm:w-[2.7em] lg:w-[3em]" style={{ x: autoX }} exit={{ opacity: 1 }}>
+              {/* The line the auto draws: a kolam weave through pulli on the road, laid by the back wheel. */}
+              <span aria-hidden className="pointer-events-none absolute bottom-[-0.13em] right-[74%] h-[0.22em] w-[200vw] overflow-hidden">
+                <motion.span className="absolute inset-0 block" style={{ x: trailX }}>
+                  <span className="absolute inset-0 block bg-ink-3" style={KOLAM_DOTS} />
+                  <span className="absolute inset-0 block bg-[var(--milestone)]" style={KOLAM_LINE} />
+                </motion.span>
+              </span>
               {!still && (
                 <motion.span
                   aria-hidden
@@ -265,7 +356,7 @@ function Reveal({ onDone }: Readonly<{ onDone: () => void }>) {
                   transition={{ duration: 0.3, delay: BANNER_DROP, times: [0, 0.1, 1] }}
                 />
               )}
-              <AutoRickshaw wheel={wheel} lift={lift} bounce={bounce} honk={honk} running still={still} className="block h-auto w-full">
+              <AutoRickshaw wheel={wheel} lift={lift} bounce={bounce} honk={honk} beam={still ? undefined : beam} running still={still} className="block h-auto w-full">
                 {!still && (
                   <>
                     <motion.g animate={{ opacity: 0 }} transition={{ duration: 0.18, delay: BANNER_DROP }}>
@@ -289,21 +380,9 @@ function Reveal({ onDone }: Readonly<{ onDone: () => void }>) {
             </motion.div>
           </div>
 
-          {/* The road runs on under the name, and writes it in Tamil as it goes. */}
+          {/* Under the line the auto drew, the name is written in Tamil. */}
           <motion.div className="relative mt-3 w-full pl-[1.24em] text-[34px] sm:mt-4 sm:text-[54px] lg:text-[76px]" exit={{ opacity: 0, transition: { duration: 0.2 } }}>
-            <svg aria-hidden className="block h-3 w-full overflow-visible" viewBox="0 0 100 6" preserveAspectRatio="none">
-              <motion.path
-                d="M0 3 C 20 1, 35 5, 55 3 S 85 1, 100 3"
-                fill="none"
-                stroke="var(--milestone)"
-                strokeWidth={1.3}
-                strokeLinecap="round"
-                initial={still ? false : { pathLength: 0, opacity: 0 }}
-                animate={{ pathLength: 1, opacity: 1 }}
-                transition={{ duration: 0.9, ease: EASE.glide, delay: late(UNDERLINE_AT) }}
-              />
-            </svg>
-            <div className="mt-2 flex items-baseline justify-between gap-6">
+            <div className="mt-5 flex items-baseline justify-between gap-6">
               <motion.span
                 lang="ta"
                 className="font-tamil text-[20px] font-medium text-ink-2 sm:text-[26px]"

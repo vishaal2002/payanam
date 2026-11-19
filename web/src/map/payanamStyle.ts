@@ -19,6 +19,9 @@ const ROAD = { light: '#8e968e', dark: '#8b949e' };
 const INK = { light: '#101315', dark: '#eef0ec' };
 const PAPER = { light: '#e6e8e3', dark: '#0a0c0f' };
 
+/** Regions and suburbs crowd the map under a route: keep countries, cities and towns. */
+export const QUIET_LABELS = ['label_state', 'label_other', 'place_state', 'place_other', 'place_suburb', 'highway-shield-us-interstate', 'road_shield_us'];
+
 /** Line layers that should read as roads rather than as the stock grey. */
 const ROADS = new Set([
   'tunnel_motorway_casing',

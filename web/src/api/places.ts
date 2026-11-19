@@ -1,6 +1,7 @@
 import { config } from '../config/env';
 import { getJson } from '../lib/http';
 import { persisted } from '../lib/persisted';
+import { currentPlaceName, placeWeight } from '../lib/placeNames';
 
 export interface Place {
   /** Stable key for lists. */
@@ -17,6 +18,8 @@ interface PhotonFeature {
   properties: {
     osm_type?: string;
     osm_id?: number;
+    /** What kind of place: "city", "town", "village", "hamlet"... */
+    osm_value?: string;
     name?: string;
     street?: string;
     housenumber?: string;
@@ -51,7 +54,8 @@ export async function searchPlaces(
   query: string,
   opts: { signal?: AbortSignal; near?: { lat: number; lng: number } } = {},
 ): Promise<Place[]> {
-  const q = query.trim();
+  // People still say "Mangalore"; the map knows it as Mangaluru.
+  const q = currentPlaceName(query);
   if (q.length < 2) return [];
   const near = opts.near ? `${opts.near.lat.toFixed(1)},${opts.near.lng.toFixed(1)}` : '';
   const key = `${q.toLowerCase()}|${near}`;
@@ -69,7 +73,8 @@ export async function searchPlaces(
     retries: 1,
   });
   const seen = new Set<string>();
-  const places = data.features
+  const places = [...data.features]
+    .sort((a, b) => placeWeight(a.properties.osm_value) - placeWeight(b.properties.osm_value))
     .map(toPlace)
     .filter((p): p is Place => p !== null)
     .filter((p) => {

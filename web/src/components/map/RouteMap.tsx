@@ -13,7 +13,7 @@ import type { PlaceOnRoute } from '../../domain/story';
 import type { TimedStop } from '../../domain/supply';
 import { lensLevel, type Lens } from '../../domain/lenses';
 import { config } from '../../config/env';
-import { loadPayanamStyle } from '../../map/payanamStyle';
+import { loadPayanamStyle, QUIET_LABELS } from '../../map/payanamStyle';
 import { RISK_LEVELS, type RiskLevel } from '../../domain/modes';
 import { FACTOR_LABEL } from '../../domain/verdict';
 import type { Evaluation, Plan } from '../../domain/window';
@@ -23,11 +23,11 @@ import { useWindLayer, type WindStatus } from '../../hooks/useWindLayer';
 import { clock, distance, rain, speed, temperature, type UnitSystem } from '../../lib/format';
 import { resolveRiskColors } from '../../lib/riskStyle';
 import { sfx } from '../../sound';
+import { RouteAuto } from './RouteAuto';
 
 setWorkerUrl(mapWorkerUrl);
 
 /** Basemap label layers (OpenFreeMap positron and dark) left out, so the routes and stops read first. */
-const QUIET_LABELS = ['label_state', 'label_other', 'place_state', 'place_other', 'place_suburb', 'highway-shield-us-interstate', 'road_shield_us'];
 
 export interface MapPadding {
   topLeft: [number, number];
@@ -100,7 +100,8 @@ function riskRuns(plan: Plan, e: Evaluation, lens: Lens): Run[] {
   return runs;
 }
 
-const DRAW_S = 1.4;
+/** The route draws itself over this long, and the auto drives it at the same pace. */
+const DRAW_S = 1.8;
 
 /** Animate an SVG polyline drawing itself from `start` to `end` (fractions of the whole trip). */
 function drawOn(line: L.Polyline, start: number, end: number) {
@@ -133,6 +134,8 @@ export function RouteMap({ plan, evaluation, pending, onSelectJourney, units, pa
   const focusMarker = useRef<L.Marker | null>(null);
   const fittedFor = useRef<Plan | null>(null);
   const drawnFor = useRef<Plan | null>(null);
+  // The route the auto is driving: set when a new plan's route draws itself.
+  const [drive, setDrive] = useState<{ key: number; path: [number, number][] } | null>(null);
   const scheme = useColorScheme();
   const onSelect = useRef(onSelectJourney);
   const [windOn, setWindOn] = useState(true);
@@ -253,6 +256,7 @@ export function RouteMap({ plan, evaluation, pending, onSelectJourney, units, pa
     });
 
     const selected = plan.journeys[evaluation.journeyIndex]!;
+    if (animate) setDrive({ key: plan.createdMs, path: selected.path });
     const casing = L.polyline(selected.path, { color: ink, weight: 10, opacity: 0.92, interactive: false, className: 'lw-route' }).addTo(layer);
     if (animate) drawOn(casing, 0, 1);
     for (const run of riskRuns(plan, evaluation, lens)) {
@@ -418,6 +422,7 @@ export function RouteMap({ plan, evaluation, pending, onSelectJourney, units, pa
   return (
     <div className="relative h-full w-full isolate">
       <div ref={el} className="h-full w-full" role="region" aria-label="Route map" />
+      {map && drive && <RouteAuto key={drive.key} map={map} path={drive.path} seconds={DRAW_S} />}
       {/* Depth: the land falls away at the edges, under every panel. */}
       <div aria-hidden className="pointer-events-none absolute inset-0 z-[450] shadow-[inset_0_0_140px_10px_rgb(var(--scrim)/0.55)]" />
       <div className="absolute z-[800] flex flex-col items-end gap-2" style={controls}>

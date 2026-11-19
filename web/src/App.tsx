@@ -1,6 +1,7 @@
 import { XIcon } from '@phosphor-icons/react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BrandReplay } from './components/brand/BrandReplay';
 import { Splash } from './components/brand/Splash';
 import { Hero } from './components/home/Hero';
 import type { MapFocus, MapPadding } from './components/map/RouteMap';
@@ -176,7 +177,9 @@ export default function App() {
       <Wordmark />
     </span>
   ) : (
-    <Wordmark shared={handoff} />
+    <BrandReplay onReplay={replayIntro}>
+      <Wordmark shared={handoff} />
+    </BrandReplay>
   );
 
   const composer = (

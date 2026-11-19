@@ -13,7 +13,7 @@
 import type { RiskLevel } from '../domain/modes';
 import type { VerdictTone } from '../domain/verdict';
 import { live, quiet } from './engine';
-import { airBrake, birds, busBell, crickets, engine, keyTurn, punch, relay, starter, thump, tick, whoosh, type Bus } from './voices';
+import { airBrake, birds, bulbHorn, busBell, crickets, engine, keyTurn, punch, relay, starter, thump, tick, whoosh, type Bus } from './voices';
 
 const last = new Map<string, number>();
 
@@ -117,6 +117,13 @@ export const sfx = {
     cue('theme', 200, (b, t) => {
       if (dark) crickets(b, t + 0.05);
       else birds(b, t + 0.05, { seed: 5 });
+    }),
+
+  /** The auto pulled up at the end of the route on the map: pom-pom, softer than the reveal's. */
+  horn: () =>
+    cue('horn', 1200, (b, t) => {
+      bulbHorn(b, t, { gain: 0.07 });
+      bulbHorn(b, t + 0.2, { gain: 0.06, pitch: 392 });
     }),
 
   /** A link copied: a punched ticket. */

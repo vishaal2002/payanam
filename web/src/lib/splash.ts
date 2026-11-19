@@ -18,14 +18,23 @@ export const ARRIVE = DRIVE_DELAY + DRIVE_S;
 export const BREAKER = 0.5;
 /** Pulled up: the horn, pom-pom. */
 export const HORN_AT = [ARRIVE + 0.1, ARRIVE + 0.3] as const;
+/**
+ * Night to dawn: the auto drives in before sunrise with its headlamp on, and the sky lightens as it
+ * pulls up, done by the time the banner drops. Payanam is about the hour you leave; the reveal is
+ * the hour it gets light.
+ */
+export const DAWN_AT = ARRIVE - 0.22;
+export const DAWN_S = 0.75;
+/** The clock in the corner runs from before first light to the hour the sky turns. */
+export const CLOCK_FROM_MIN = 5 * 60 + 41;
+export const CLOCK_TO_MIN = 6 * 60 + 12;
 /** The milestone rises out of the road behind the auto. */
 export const MARK_AT = ARRIVE + 0.04;
 /** The ropes let go and the banner drops away, leaving the name it carried. */
 export const BANNER_DROP = ARRIVE + 0.2;
 /** Each letter settles into the wordmark this long after the one before. */
 export const letterAt = (i: number) => BANNER_DROP + 0.08 + i * 0.04;
-/** The yellow road runs on under the name; the Tamil is written just behind it. */
-export const UNDERLINE_AT = ARRIVE + 0.5;
+/** The Tamil is written under the line the auto drew. */
 export const TAMIL_AT = ARRIVE + 0.58;
 export const TAGLINE_AT = ARRIVE + 0.8;
 /** The engine settles to an idle and is switched off. */

@@ -173,6 +173,29 @@ describe('departure window', () => {
     expect(v.detail).toContain('Waiting 5h 40m');
   });
 
+  it('does not keep you home for hours to trade moderate for low on a short trip', () => {
+    // A 50 km trip (well under an hour): moderate rain until 16:00, then calm.
+    const short = [buildJourney(straightRoute(50, 80), mode, 0)];
+    const shortAssignment = assignForecastPoints(short, mode.forecastGridDeg);
+    const forecasts = forecastAll(shortAssignment.points, dayStart, (h) => (h < 16 ? { rainMm: 5 } : {}));
+    const plan = buildPlan({ mode, loadLbs: 0, nowMs, journeys: short, forecasts, assignment: shortAssignment });
+    expect(plan.evaluations[0]![0]!.worst).toBe(1);
+    expect(plan.recommended.offset).toBe(0);
+    const v = verdictFor(plan, 'metric');
+    expect(v.tone).toBe('care');
+    expect(v.detail).toMatch(/makes it low, but that’s a 5h 40m wait for a \d+m trip/);
+  });
+
+  it('still waits when the wait is short next to the drive', () => {
+    // A 600 km trip (about 7 hours): moderate rain for the next hour and a bit, then calm.
+    const long = [buildJourney(straightRoute(600, 80), mode, 0)];
+    const longAssignment = assignForecastPoints(long, mode.forecastGridDeg);
+    const forecasts = forecastAll(longAssignment.points, dayStart, (h) => (h < 13 ? { rainMm: 5 } : {}));
+    const plan = buildPlan({ mode, loadLbs: 0, nowMs, journeys: long, forecasts, assignment: longAssignment });
+    expect(plan.evaluations[0]![0]!.worst).toBe(1);
+    expect(plan.recommended.offset).toBe(3);
+  });
+
   it('says go when it is calm', () => {
     const forecasts = forecastAll(assignment.points, dayStart, () => ({}));
     const plan = buildPlan({ mode, loadLbs: 0, nowMs, journeys, forecasts, assignment });
@@ -435,8 +458,8 @@ describe('seasonal passes', () => {
 describe('spending fewer forecast calls', () => {
   it('widens the forecast grid on long trips, never narrows a mode\'s own', () => {
     expect(forecastGridFor(0.1, 80)).toBe(0.1);
-    expect(forecastGridFor(0.1, 300)).toBe(0.15);
-    expect(forecastGridFor(0.05, 900)).toBe(0.2);
+    expect(forecastGridFor(0.1, 300)).toBe(0.2);
+    expect(forecastGridFor(0.05, 900)).toBe(0.25);
     const long = buildJourney(straightRoute(900, 80), MODES.car, 0);
     expect(assignForecastPoints([long], forecastGridFor(0.1, 900)).points.length).toBeLessThan(
       assignForecastPoints([long], 0.1).points.length,

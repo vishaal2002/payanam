@@ -1,9 +1,11 @@
 import { CrosshairSimpleIcon, MapPinIcon, MapPinSimpleIcon, SpinnerGapIcon, XIcon } from '@phosphor-icons/react';
-import { motion, useReducedMotion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { formatPlace, type Place } from '../../api/places';
 import { usePlaceSearch } from '../../hooks/usePlaceSearch';
 import { sfx } from '../../sound';
+import { SPRING } from '../../lib/motion';
+import { MiniAuto } from '../brand/MiniAuto';
 
 interface PlaceFieldProps {
   label: string;
@@ -22,17 +24,49 @@ interface PlaceFieldProps {
   inset?: string;
 }
 
-/** The part of a suggestion that matches what was typed, set in ink; the rest stays quiet. */
-function Highlight({ text, query }: Readonly<{ text: string; query: string }>) {
+/**
+ * The part of a suggestion that matches what was typed, set in ink, with a milestone-yellow stroke
+ * swept under it as the row arrives. The rest stays quiet.
+ */
+function Highlight({ text, query, delay, still }: Readonly<{ text: string; query: string; delay: number; still: boolean }>) {
   const q = query.trim();
   const i = q ? text.toLowerCase().indexOf(q.toLowerCase()) : -1;
   if (i < 0) return <>{text}</>;
   return (
     <>
       {text.slice(0, i)}
-      <mark className="bg-transparent font-semibold text-ink">{text.slice(i, i + q.length)}</mark>
+      <motion.mark
+        className="bg-transparent bg-[linear-gradient(var(--milestone),var(--milestone))] bg-left-bottom bg-no-repeat pb-px font-semibold text-ink"
+        initial={still ? false : { backgroundSize: '0% 2px' }}
+        animate={{ backgroundSize: '100% 2px' }}
+        transition={{ duration: 0.45, ease: [0.32, 0.72, 0, 1], delay: delay + 0.12 }}
+      >
+        {text.slice(i, i + q.length)}
+      </motion.mark>
       {text.slice(i + q.length)}
     </>
+  );
+}
+
+/** While places are looked up: the auto putters across the top of the list, on a dotted road. */
+function Searching({ query }: Readonly<{ query: string }>) {
+  const reduce = useReducedMotion();
+  return (
+    <li className="px-2.5 pb-1 pt-2" aria-label="Searching">
+      <span className="relative block h-9 overflow-hidden">
+        <span className="absolute inset-x-0 bottom-1 border-b-2 border-dotted border-line" />
+        {/* As wide as the list, so a percentage of it is a percentage of the road. */}
+        <motion.span
+          className="absolute inset-x-0 bottom-1 flex"
+          initial={{ x: reduce ? '40%' : '-14%' }}
+          animate={reduce ? undefined : { x: ['-14%', '100%'] }}
+          transition={{ duration: 2.6, ease: 'linear', repeat: Infinity }}
+        >
+          <MiniAuto width={42} moving={!reduce} className="align-bottom" />
+        </motion.span>
+      </span>
+      <span className="mt-1 block truncate font-mono text-[11px] text-ink-3">Looking for places called “{query.trim()}”</span>
+    </li>
   );
 }
 
@@ -178,46 +212,52 @@ export function PlaceField({ label, placeholder, value, onChange, near, canLocat
           transition={{ type: 'spring', stiffness: 500, damping: 36 }}
           className="absolute left-0 top-full z-30 mt-2 max-h-80 w-full min-w-[300px] origin-top overflow-auto rounded-[18px] bg-raised p-1.5 shadow-[inset_0_0_0_1px_var(--line),0_28px_60px_-24px_rgb(var(--shadow)/0.55)]"
         >
-          {results.map((p, i) => (
-            <li
-              key={p.id}
-              id={`${listId}-${i}`}
-              role="option"
-              aria-selected={i === active}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                choose(p);
-              }}
-              onMouseEnter={() => setActive(i)}
-              className={`flex cursor-pointer items-center gap-3 rounded-[12px] px-2.5 py-2 transition-colors ${i === active ? 'bg-sunken' : ''}`}
-            >
-              <span className={`grid size-8 shrink-0 place-items-center rounded-[10px] ${i === active ? 'bg-ink text-bg' : 'bg-sunken text-ink-2'}`}>
-                <MapPinSimpleIcon size={15} weight={i === active ? 'fill' : 'regular'} />
-              </span>
-              <span className="min-w-0">
-                <span className="block truncate text-sm text-ink-2">
-                  <Highlight text={p.name} query={text} />
+          <AnimatePresence initial={false}>
+            {results.map((p, i) => (
+              <motion.li
+                key={p.id}
+                id={`${listId}-${i}`}
+                role="option"
+                aria-selected={i === active}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  choose(p);
+                }}
+                onMouseEnter={() => setActive(i)}
+                layout={reduce ? false : 'position'}
+                initial={reduce ? false : { opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0, transition: { ...SPRING.settle, delay: reduce ? 0 : i * 0.04 } }}
+                exit={{ opacity: 0, transition: { duration: 0.12 } }}
+                className="relative flex cursor-pointer items-center gap-3 rounded-[12px] px-2.5 py-2"
+              >
+                {/* One highlight that glides from row to row, rather than rows lighting up in turn. */}
+                {i === active && (
+                  <motion.span layoutId={`${listId}-active`} className="absolute inset-0 rounded-[12px] bg-sunken" transition={reduce ? { duration: 0 } : SPRING.snap} aria-hidden />
+                )}
+                <span className={`relative grid size-8 shrink-0 place-items-center rounded-[10px] transition-colors duration-200 ${i === active ? 'bg-ink text-bg' : 'bg-sunken text-ink-2'}`}>
+                  <motion.span className="inline-flex" animate={i === active && !reduce ? { y: [0, -3, 0] } : { y: 0 }} transition={{ duration: 0.32, ease: 'easeOut' }}>
+                    <MapPinSimpleIcon size={15} weight={i === active ? 'fill' : 'regular'} />
+                  </motion.span>
                 </span>
-                {p.detail && <span className="block truncate text-xs text-ink-3">{p.detail}</span>}
-              </span>
-            </li>
-          ))}
+                <span className="relative min-w-0">
+                  <span className="block truncate text-sm text-ink-2">
+                    <Highlight text={p.name} query={text} delay={i * 0.04} still={Boolean(reduce)} />
+                  </span>
+                  {p.detail && <span className="block truncate text-xs text-ink-3">{p.detail}</span>}
+                </span>
+              </motion.li>
+            ))}
+          </AnimatePresence>
           {status === 'done' && results.length === 0 && (
-            <li className="px-3 py-3 text-sm text-ink-3">No places match “{text.trim()}”. Try a town or city name.</li>
+            <li className="flex items-center gap-3 px-3 py-3 text-sm text-ink-3">
+              <MiniAuto width={40} className="shrink-0" />
+              <span>No places match “{text.trim()}”. Try a town or city name.</span>
+            </li>
           )}
           {status === 'error' && (
             <li className="px-3 py-3 text-sm text-risk-3">Place search is unavailable right now. Try again in a moment.</li>
           )}
-          {status === 'loading' && results.length === 0 && (
-            <li className="space-y-2 px-2.5 py-2" aria-label="Searching">
-              {[0, 1, 2].map((k) => (
-                <span key={k} className="flex items-center gap-3">
-                  <span className="shimmer size-8 rounded-[10px]" />
-                  <span className="shimmer h-3 rounded" style={{ width: `${62 - k * 14}%` }} />
-                </span>
-              ))}
-            </li>
-          )}
+          {status === 'loading' && results.length === 0 && <Searching query={text} />}
         </motion.ul>
       )}
     </div>

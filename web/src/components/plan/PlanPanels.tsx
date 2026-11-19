@@ -20,6 +20,8 @@ import type { PauseAdvice } from '../../domain/pause';
 import { RouteLedger } from '../trip/RouteLedger';
 import { RouteList } from '../trip/RouteList';
 import { VerdictCard } from '../trip/VerdictCard';
+import { NavigateLinks } from '../trip/NavigateLinks';
+import { JourneyCardButton } from '../share/JourneyCardButton';
 
 export interface PlanPanelsProps {
   plan: Plan;
@@ -85,6 +87,14 @@ export default function PlanPanels(p: Readonly<PlanPanelsProps>) {
               isRecommended={p.offset === plan.recommended.offset && p.journeyIndex === plan.recommended.journeyIndex}
               onReset={p.onReset}
               destination={p.trip?.to.name ?? ''}
+              actions={
+                p.trip && (
+                  <>
+                    <NavigateLinks plan={plan} selected={evaluation} trip={p.trip} />
+                    <JourneyCardButton plan={plan} evaluation={evaluation} verdict={p.verdict} trip={p.trip} story={p.story} units={units} />
+                  </>
+                )
+              }
             />
             <PauseCard
               plan={plan}

@@ -411,6 +411,18 @@ body::after {
 @keyframes lw-fade {
   to { opacity: 1; }
 }
+/* The auto that drives a new route as it draws. It sits above the route's ends, and fades out at the end. */
+.lw-auto {
+  pointer-events: none;
+  filter: drop-shadow(0 3px 4px rgb(var(--shadow) / 0.35));
+  transition: opacity 0.5s ease-out;
+}
+.lw-auto > span {
+  display: block;
+}
+.lw-auto-out {
+  opacity: 0;
+}
 /* While routing: a marching line between the two ends. */
 .lw-pending {
   stroke-dasharray: 2 12;
