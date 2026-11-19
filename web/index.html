@@ -14,8 +14,14 @@
       } catch (e) {}
     </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- Installable: add to home screen opens Payanam as its own app (the service worker keeps it working offline). -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Payanam" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <!-- Warm up the hosts the first screen and the first plan hit, so the TLS handshakes are done early. -->
-    <link rel="preconnect" href="https://server.arcgisonline.com" />
+    <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin />
     <link rel="preconnect" href="https://api.open-meteo.com" crossorigin />
     <link rel="preconnect" href="https://photon.komoot.io" crossorigin />
     <link rel="dns-prefetch" href="https://router.project-osrm.org" />

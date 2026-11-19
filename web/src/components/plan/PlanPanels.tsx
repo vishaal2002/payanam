@@ -8,6 +8,12 @@ import type { Verdict } from '../../domain/verdict';
 import type { Evaluation, Plan } from '../../domain/window';
 import type { StopsState } from '../../hooks/useStops';
 import type { StoryState } from '../../hooks/useStory';
+import type { HazardsState } from '../../hooks/useHazards';
+import { HazardAlert } from '../trip/HazardAlert';
+import type { SeasonState } from '../../hooks/useSeason';
+import { SeasonPlanner } from '../trip/SeasonPlanner';
+import type { RiversState } from '../../hooks/useRivers';
+import { RiverWatch } from '../trip/RiverWatch';
 import type { UnitSystem } from '../../lib/format';
 import { rise, SPRING, stagger } from '../../lib/motion';
 import type { TripRequest } from '../../lib/trip';
@@ -37,6 +43,12 @@ export interface PlanPanelsProps {
   stops: StopsState;
   supply: Supply | null;
   story: StoryState;
+  /** Official alerts (GDACS) touching the selected route. */
+  hazards: HazardsState;
+  /** Month by month, from climate averages: when this road is usually at its best. */
+  season: SeasonState;
+  /** Rivers the selected route crosses, with their forecast flow. */
+  rivers: RiversState;
   trip: TripRequest | null;
   units: UnitSystem;
   /** The time-distance chart, shown inline on phones (it docks beside the map on desktop). */
@@ -58,6 +70,7 @@ const SECTIONS = [
   { id: 'routes', label: 'Routes' },
   { id: 'road', label: 'Road' },
   { id: 'story', label: 'Story' },
+  { id: 'season', label: 'Season' },
   { id: 'stones', label: 'Milestones' },
 ] as const;
 type SectionId = (typeof SECTIONS)[number]['id'];
@@ -79,6 +92,7 @@ export default function PlanPanels(p: Readonly<PlanPanelsProps>) {
         <Section id="verdict">
           <div className="space-y-3">
             <ClosureNote journey={plan.journeys[evaluation.journeyIndex]!} />
+            <HazardAlert plan={plan} evaluation={evaluation} hazards={p.hazards} units={units} onFocus={p.onFocus} />
             <PassAlert plan={plan} evaluation={evaluation} units={units} />
             <VerdictCard
               plan={plan}
@@ -121,7 +135,10 @@ export default function PlanPanels(p: Readonly<PlanPanelsProps>) {
           <RouteList plan={plan} offset={p.offset} journeyIndex={p.journeyIndex} onSelect={p.onSelectJourney} units={units} />
         </Section>
         <Section id="road">
-          <RouteLedger plan={plan} evaluation={evaluation} lens={p.lens} onLens={p.onLens} stops={p.stops} supply={p.supply} units={units} />
+          <div className="space-y-3">
+            <RouteLedger plan={plan} evaluation={evaluation} lens={p.lens} onLens={p.onLens} stops={p.stops} supply={p.supply} units={units} />
+            <RiverWatch plan={plan} evaluation={evaluation} rivers={p.rivers} units={units} onFocus={p.onFocus} />
+          </div>
         </Section>
         <Section id="story">
           <AlongTheWay
@@ -134,6 +151,9 @@ export default function PlanPanels(p: Readonly<PlanPanelsProps>) {
             units={units}
             onFocus={p.onFocus}
           />
+        </Section>
+        <Section id="season">
+          <SeasonPlanner plan={plan} evaluation={evaluation} season={p.season} units={units} onFocus={p.onFocus} />
         </Section>
         <Section id="stones">
           <Milestones plan={plan} evaluation={evaluation} destination={p.trip?.to.name ?? ''} lens={p.lens} units={units} onFocus={p.onFocus} />

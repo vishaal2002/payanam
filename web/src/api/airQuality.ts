@@ -52,17 +52,41 @@ interface AqLocation {
   hourly: { time: number[]; pm2_5: (number | null)[]; pm10: (number | null)[] };
 }
 
+type HourlyAqi = Map<number, number | null>;
+
+/**
+ * Over India the air-quality forecast comes from CAMS global, a model about 0.4° (roughly 45 km)
+ * across. Asking for it at the weather grid bought the same cell several times, one metered call
+ * each, so points share a 0.4° cell here.
+ */
+const AQ_GRID_DEG = 0.4;
+/** CAMS runs twice a day; an hour-old copy is as good as a new one. */
+const AQ_TTL_MS = 60 * 60_000;
+const cells = new Map<string, { value: HourlyAqi; expiresMs: number }>();
+
+const snap = (v: number) => Math.round(v / AQ_GRID_DEG) * AQ_GRID_DEG;
+const cellOf = (p: { lat: number; lng: number }) => ({ lat: snap(p.lat), lng: snap(p.lng) });
+const keyOf = (p: { lat: number; lng: number }) => `${p.lat.toFixed(2)},${p.lng.toFixed(2)}`;
+
 /** Hourly AQI per point, keyed by unix hour (ms). Air-quality forecasts run about 5 days ahead. */
 export async function fetchAirQuality(
   points: { lat: number; lng: number }[],
   signal?: AbortSignal,
-): Promise<Map<number, number | null>[]> {
-  const out: Map<number, number | null>[] = [];
-  for (let i = 0; i < points.length; i += 80) {
-    const batch = points.slice(i, i + 80);
+): Promise<HourlyAqi[]> {
+  const now = Date.now();
+  const keys = points.map((p) => keyOf(cellOf(p)));
+  const missing = new Map<string, { lat: number; lng: number }>();
+  points.forEach((p, i) => {
+    const k = keys[i]!;
+    if ((cells.get(k)?.expiresMs ?? 0) <= now) missing.set(k, cellOf(p));
+  });
+
+  const todo = [...missing.entries()];
+  for (let i = 0; i < todo.length; i += 80) {
+    const batch = todo.slice(i, i + 80);
     const params = new URLSearchParams({
-      latitude: batch.map((p) => p.lat.toFixed(4)).join(','),
-      longitude: batch.map((p) => p.lng.toFixed(4)).join(','),
+      latitude: batch.map(([, p]) => p.lat.toFixed(2)).join(','),
+      longitude: batch.map(([, p]) => p.lng.toFixed(2)).join(','),
       hourly: 'pm2_5,pm10',
       timezone: 'GMT',
       timeformat: 'unixtime',
@@ -73,11 +97,12 @@ export async function fetchAirQuality(
       signal,
       timeoutMs: 25_000,
     }));
-    for (const loc of Array.isArray(data) ? data : [data]) {
-      const m = new Map<number, number | null>();
-      loc.hourly.time.forEach((t, j) => m.set(t * 1000, indianAqi(loc.hourly.pm2_5[j] ?? null, loc.hourly.pm10[j] ?? null)));
-      out.push(m);
-    }
+    const expiresMs = Date.now() + AQ_TTL_MS;
+    (Array.isArray(data) ? data : [data]).forEach((loc, j) => {
+      const m: HourlyAqi = new Map();
+      loc.hourly.time.forEach((t, h) => m.set(t * 1000, indianAqi(loc.hourly.pm2_5[h] ?? null, loc.hourly.pm10[h] ?? null)));
+      cells.set(batch[j]![0], { value: m, expiresMs });
+    });
   }
-  return out;
+  return keys.map((k) => cells.get(k)?.value ?? new Map());
 }

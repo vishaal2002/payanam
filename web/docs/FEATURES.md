@@ -124,14 +124,44 @@ Measured, not estimated (Chrome, Delhi to Jaipur by car, 2026-11-11):
   - Region and Wikipedia lookups are cached on the device (a month and a week), so planning the same road again asks neither.
 - **Bundle:** the map engine (Leaflet, MapLibre, the style) now loads lazily while the splash plays. The first-paint bundle went from 763 kB to 608 kB (241 to 195 kB gzipped), even with this round's features added. MapLibre is heavy: the map chunk is 339 kB gzipped, more than the 200 kB estimated earlier. The REA web-bundle tool needs a live browser debugging session, so a build-time size report was used instead; it is exact per module.
 
+## Built in round three (2026-11-19)
+
+Smaller pieces first (round 2.5):
+
+- **Journey card:** a shareable image of the plan (leave, arrive, the road's worst moment). `lib/journeyCard.ts`, `components/share/`.
+- **Hand-off to Google Maps and Apple Maps** for turn-by-turn, with the same start, end and mode. `lib/navigate.ts`, `NavigateLinks`.
+- **Old city names in search:** "Bombay", "Madras" and similar find today's city. `lib/placeNames.ts`.
+- **Worth the wait:** `recommend()` no longer suggests a long wait for a small gain. It once proposed waiting 6 hours before a 50 minute drive from Udupi to Mangaluru.
+
+Then the main round:
+
+| Feature | What it does | Data | Where it lives |
+|---|---|---|---|
+| **Official hazards** | GDACS alerts near the route, above the verdict. For a cyclone, its forecast wind zones are read at the hour you'd reach each part of the road ("inside its 60 km/h wind zone near km 113 around 7:59"). | [GDACS](https://www.gdacs.org/gdacsapi/api): keyless, one event list per half hour, a cyclone's zones only when its centre is near the route. One or two requests a plan. | `api/hazards.ts`, `domain/hazards.ts`, `HazardAlert` |
+| **Season planner** | Twelve months of the road from 25-year averages: the best months, the hardest one and why (rain, heat, frost, snow, a pass shut by snow), and how your month compares. | [NASA POWER](https://power.larc.nasa.gov/) monthly climatology (2001 to 2025): keyless, one request per grid cell, cached on the device. Costs nothing from the Open-Meteo quota. | `api/climate.ts`, `domain/season.ts`, `SeasonPlanner` |
+| **River watch** | Every mapped river the road crosses, with the time you cross it and its forecast flow against today's. Not a flood warning, and it says so. | Rivers from OpenStreetMap via Overpass (one query along the road). Flow from GloFAS through [Open-Meteo's flood API](https://open-meteo.com/en/docs/flood-api), CC BY 4.0. About 3 Open-Meteo calls per crossing. | `api/rivers.ts`, `domain/rivers.ts`, `RiverWatch` |
+| **Installable app** | A web app manifest and icons, so Chrome and Android offer "Install". | None. | `public/manifest.webmanifest`, `public/icons/` |
+| **Fewer Open-Meteo calls** | Air quality is asked once per CAMS cell (about 45 km), not once per weather point. The wind layer samples 28 points instead of 40. Forecast cells are kept on the device for half an hour, so planning the same road again spends nothing. | Measured below. | `api/airQuality.ts`, `hooks/useWindLayer.ts`, `weather/engine.ts`, `lib/forecastShelf.ts` |
+| **Routes kept on the device** | The same trip planned again within a few hours doesn't ask the public routing server again. | IndexedDB. | `lib/routeCache.ts`, `lib/idb.ts` |
+| **Around shut passes** | Routing engines don't know a pass is snowbound. Payanam prefers the routes that cross the fewest shut passes, and asks for the open road beside a shut one where there is one. A pass with no way around stays on the route, marked No-go. | Pass seasons are the usual pattern, not a live BRO notice. | `domain/closure.ts`, `hooks/usePlan.ts` |
+| **Offline map along the route** | Saving a trip with "Offline" also fetches the map tiles under its route (zooms 6, 8, 10 and 12, at most 480), so the service worker has them if the signal drops. Plans that aren't saved fetch nothing extra. | OpenFreeMap: one corridor per saved trip, never a region. | `lib/corridor.ts`, `lib/rememberCorridor.ts`, `App.tsx` |
+
+Measured (Chrome, production build, real OSRM routes):
+
+- **Open-Meteo calls per plan:** Delhi to Jaipur went from about 120 to about 70; Mumbai to Bengaluru from about 164 to about 115. The "200 to 250 per plan" figure in round two was an overestimate. Pune to Hyderabad adds 24 calls for its 8 river crossings.
+- **Checked on live trips (2026-11-20):** Visakhapatnam to Bhubaneswar showed GDACS cyclone AKVAN-26 crossing the road between km 103 and km 436. Manali to Leh's best months are July and August, and November is marked No-go because Shinku La is shut. Pune to Hyderabad crosses 8 rivers, all steady. Chrome reports no installability errors, and the service worker is active.
+- **Overpass is the weak link.** The main public server answered "at capacity" (502) on both days. Rivers back off and retry across servers for up to about 90 seconds, and they load after the plan, so the plan is never held up. On 2026-11-20 the private.coffee mirror answered; on 2026-11-19 it hung.
+
 ## Zero-cost data: what Payanam relies on today, and the risks
 
 | Service (today) | Terms, as checked | Risk | Zero-cost way out |
 |---|---|---|---|
-| OpenFreeMap vector basemap (`tiles.openfreemap.org`), drawn by MapLibre | No keys, no stated request limits, OSM data (ODbL) with attribution. Replaced the Esri tiles on 2026-11-11. | Low. Only tiles you look at are fetched, and the offline cache only keeps tiles already viewed (no bulk download). | Self-host OpenFreeMap or a Protomaps PMTiles extract. Raster tiles still work through `VITE_TILES_LIGHT_URL` / `VITE_TILES_DARK_URL`. |
+| OpenFreeMap vector basemap (`tiles.openfreemap.org`), drawn by MapLibre | No keys, no stated request limits, OSM data (ODbL) with attribution. Replaced the Esri tiles on 2026-11-11. | Low. Tiles you look at are fetched, plus up to 480 along the route when you save a trip with "Offline" (one corridor, never a region or a bulk download). | Self-host OpenFreeMap or a Protomaps PMTiles extract. Raster tiles still work through `VITE_TILES_LIGHT_URL` / `VITE_TILES_DARK_URL`. |
 | OSRM demo router (`router.project-osrm.org`, `routing.openstreetmap.de`) | Best effort, for demos. Heavy use is forbidden, and the current FOSSGIS terms are in German and weren't checked in full. | Medium: can be rate-limited or withdrawn. | Self-host OSRM (BSD) or Valhalla (MIT) with a Geofabrik India extract. Valhalla also supports arrive-by. |
 | Photon geocoder (`photon.komoot.io`) | "Be fair". Extensive use is throttled or banned, with no number published. | Medium. | Self-host Photon (Apache 2.0) with an India extract. |
-| Overpass (stops fallback) | Guideline: under 10,000 queries and 1 GB a day per user (divide by 100 for anything regular). | Low: the static stops index is primary. | Already mitigated. Build the index from OSM extracts. |
+| Overpass (stops fallback, rivers) | Guideline: under 10,000 queries and 1 GB a day per user (divide by 100 for anything regular). | Low for stops (the static index is primary). Medium for rivers: one query per plan, and the main server was at capacity on 2026-11-19 and 2026-11-20. | Build a rivers index from OSM extracts, the same way as the stops index. |
+| GDACS (hazards) | Keyless, attribution required, low request rate asked. | Low: one or two requests a plan, shared for half an hour. | None needed. |
+| NASA POWER (season) | Keyless, free, open to browsers. | Low: one request per grid cell, cached on the device. | None needed. |
 | Open-Meteo / MET Norway (forecasts) | See [WEATHER.md](./WEATHER.md). | See WEATHER.md. | Self-host Open-Meteo. |
 
 ## Next, ranked
@@ -141,7 +171,7 @@ Measured, not estimated (Chrome, Delhi to Jaipur by car, 2026-11-11):
 | 1 | **Basemap independence** (built 2026-11-11) | Removes the one unclear licence. | OpenFreeMap or self-hosted Protomaps: free, OSM attribution. Trade-off: MapLibre GL bundle size. | Medium |
 | 2 | **Arrive by** (built 2026-11-11) | "I must be in Pune by 18:00": filter and rank departures against a deadline, and include breaks. The window is already computed. | None (client-side). | Small |
 | 3 | **Offline trip** (built 2026-11-11) | Ghats and passes lose signal. Save the plan (it's JSON) and the corridor's map tiles for offline use, as Organic Maps does. | IndexedDB, plus a PMTiles corridor extract. Free. | Medium |
-| 4 | **Official hazard overlay** | Cyclones and floods crossing the route, from an authority rather than a model. | [GDACS API](https://www.gdacs.org/gdacsapi/api): no key, attribution required, low request rate. IMD needs onboarding (see WEATHER.md). | Small to medium |
+| 4 | **Official hazard overlay** (built 2026-11-19) | Cyclones and floods crossing the route, from an authority rather than a model. | [GDACS API](https://www.gdacs.org/gdacsapi/api): no key, attribution required, low request rate. IMD needs onboarding (see WEATHER.md). | Small to medium |
 | 5 | **Breaks on the map and the timeline** (built 2026-11-11) | Show the suggested break as a marker, and let "With the break" drive the map's colouring. | None. | Small |
 | 6 | **Waypoints** (built 2026-11-11) | Multi-stop trips (family visits, freight drops). | OSRM supports via points. Free, but self-host for scale. | Medium |
 | 7 | **Smoke and fire on the route** | Stubble-burning season haze in north India. | [NASA FIRMS](https://firms.modaps.eosdis.nasa.gov/api/map_key): free key, 5,000 transactions per 10 minutes. The key would be exposed in a browser-only app, so it needs a tiny proxy. Not zero-ops. | Medium |

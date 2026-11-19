@@ -15,9 +15,12 @@ import { supplyFor } from './domain/supply';
 import { verdictFor } from './domain/verdict';
 import { bestRouteAt, evaluate, type Plan } from './domain/window';
 import type { PauseAdvice } from './domain/pause';
+import { useHazards } from './hooks/useHazards';
 import { useMediaQuery } from './hooks/useMediaQuery';
 import { usePlan } from './hooks/usePlan';
 import { useStops } from './hooks/useStops';
+import { useRivers } from './hooks/useRivers';
+import { useSeason } from './hooks/useSeason';
 import { useStory } from './hooks/useStory';
 import { useViewport } from './hooks/useViewport';
 import { shouldPlayIntro } from './lib/brand';
@@ -127,6 +130,9 @@ export default function App() {
   );
   const story = useStory(plan?.journeys[journeyIndex] ?? null, plan?.createdMs ?? 0);
   const storyPlaces = story.status === 'ready' ? story.places : [];
+  const hazards = useHazards(plan, journeyIndex);
+  const season = useSeason(plan, journeyIndex);
+  const rivers = useRivers(plan, journeyIndex);
   const verdict = useMemo(() => (plan ? verdictFor(plan, units) : null), [plan, units]);
   // The plan's answer, heard once per plan: it sounds like its verdict.
   const announced = useRef<Plan | null>(null);
@@ -138,11 +144,6 @@ export default function App() {
   useEffect(() => {
     if (state.status === 'error') sfx.error();
   }, [state.status]);
-  useEffect(() => {
-    const path = plan?.journeys[journeyIndex]?.path;
-    if (!path) return;
-    return whenCorridorReady(path);
-  }, [plan, journeyIndex]);
   const loadingTrip = state.status === 'loading' ? state.trip : null;
   const pending = useMemo(() => (loadingTrip ? { from: loadingTrip.from, to: loadingTrip.to } : null), [loadingTrip]);
   const ends = useMemo(
@@ -272,12 +273,16 @@ export default function App() {
                   savedMs={state.status === 'ready' ? state.savedMs : undefined}
                   onSaveOffline={
                     plan
-                      ? () =>
-                          saveTrip({
+                      ? () => {
+                          const journey = plan.journeys[journeyIndex];
+                          // Only a trip saved for offline fetches the map under its route (OpenFreeMap fair use).
+                          if (journey) whenCorridorReady(journey.path);
+                          return saveTrip({
                             trip,
                             plan,
-                            stops: stops.status === 'ready' && plan.journeys[journeyIndex] ? { journeyId: plan.journeys[journeyIndex].id, list: stops.stops } : null,
-                          })
+                            stops: stops.status === 'ready' && journey ? { journeyId: journey.id, list: stops.stops } : null,
+                          });
+                        }
                       : undefined
                   }
                 />
@@ -302,6 +307,9 @@ export default function App() {
                     stops={stops}
                     supply={supply}
                     story={story}
+                    hazards={hazards}
+                    season={season}
+                    rivers={rivers}
                     trip={trip}
                     units={units}
                     docked={isDesktop}

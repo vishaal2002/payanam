@@ -8,9 +8,9 @@ import { buildField, contains, gridPoints, sampleField, type Bounds, type WindFi
 export type WindStatus = 'off' | 'loading' | 'live' | 'error';
 
 // Each sample is one metered forecast call, and the field is interpolated between them, so a coarse
-// grid looks the same: 9 x 6 = 54 calls per fetch.
-const NX = 8;
-const NY = 5;
+// grid looks the same: 7 x 4 = 28 calls per fetch.
+const NX = 7;
+const NY = 4;
 /** Current wind updates every 15 minutes: a field fetched in that time is reused for any view it covers. */
 const FRESH_MS = 15 * 60_000;
 const recent: { bounds: Bounds; zoom: number; field: WindField; at: number }[] = [];

@@ -5,8 +5,9 @@
  *  - Built assets (hashed file names never change): cache first.
  *  - The stops index tiles: stale while revalidate.
  *  - The basemap (OpenFreeMap styles, fonts, sprites and vector tiles): stale while revalidate,
- *    capped. Tiles already looked at are kept, and so is the corridor of a planned trip. The page
- *    fetches that corridor on purpose. It stays under the cap, and it is not a download of the map.
+ *    capped. Tiles already looked at are kept, and so is the corridor of a trip saved with
+ *    "Offline": the page fetches it only on that save. It stays under the cap, and it is not a
+ *    download of the map.
  *
  * Forecasts and routes are never cached here: a saved trip keeps its own copy (src/lib/offline.ts),
  * labelled with when it was read, so stale weather can't pass for fresh.
@@ -80,6 +81,9 @@ self.addEventListener('fetch', (event) => {
     if (request.mode === 'navigate') event.respondWith(networkFirst(request));
     else if (url.pathname.includes('/assets/')) event.respondWith(cacheFirst(request));
     else if (url.pathname.includes('/stops/')) event.respondWith(staleWhileRevalidate(request, SHELL));
+    // The installed app's icons and manifest, so it still opens with its own face offline.
+    else if (url.pathname.startsWith('/icons/') || url.pathname.endsWith('.webmanifest') || url.pathname.endsWith('favicon.svg'))
+      event.respondWith(staleWhileRevalidate(request, SHELL));
     return;
   }
   if (url.host === 'tiles.openfreemap.org') event.respondWith(staleWhileRevalidate(request, MAP, MAP_MAX));
