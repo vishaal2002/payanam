@@ -1,5 +1,6 @@
 import { config } from '../config/env';
 import { getJson } from '../lib/http';
+import { persisted } from '../lib/persisted';
 
 export interface Place {
   /** Stable key for lists. */
@@ -44,12 +45,18 @@ function toPlace(f: PhotonFeature): Place | null {
   return { id: `${p.osm_type ?? 'x'}${p.osm_id ?? `${lat},${lng}`}`, name, detail, lat, lng };
 }
 
+const placeCache = persisted<Place[]>('places', 7 * 24 * 3_600_000, 80);
+
 export async function searchPlaces(
   query: string,
   opts: { signal?: AbortSignal; near?: { lat: number; lng: number } } = {},
 ): Promise<Place[]> {
   const q = query.trim();
   if (q.length < 2) return [];
+  const near = opts.near ? `${opts.near.lat.toFixed(1)},${opts.near.lng.toFixed(1)}` : '';
+  const key = `${q.toLowerCase()}|${near}`;
+  const hit = placeCache.get(key);
+  if (hit) return hit.value;
   const params = new URLSearchParams({ q, limit: '6', lang: 'en' });
   if (opts.near) {
     params.set('lat', String(opts.near.lat));
@@ -62,15 +69,17 @@ export async function searchPlaces(
     retries: 1,
   });
   const seen = new Set<string>();
-  return data.features
+  const places = data.features
     .map(toPlace)
     .filter((p): p is Place => p !== null)
     .filter((p) => {
-      const key = `${p.name}|${p.detail}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
+      const id = `${p.name}|${p.detail}`;
+      if (seen.has(id)) return false;
+      seen.add(id);
       return true;
     });
+  if (places.length) placeCache.set(key, places);
+  return places;
 }
 
 export function formatPlace(p: Pick<Place, 'name' | 'detail'>): string {

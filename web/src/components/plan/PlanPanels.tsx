@@ -14,7 +14,7 @@ import type { TripRequest } from '../../lib/trip';
 import { DepartureStrip } from '../timeline/DepartureStrip';
 import { AlongTheWay } from '../trip/AlongTheWay';
 import { Milestones } from '../trip/Milestones';
-import { PassAlert } from '../trip/PassAlert';
+import { ClosureNote, PassAlert } from '../trip/PassAlert';
 import { PauseCard } from '../trip/PauseCard';
 import type { PauseAdvice } from '../../domain/pause';
 import { RouteLedger } from '../trip/RouteLedger';
@@ -76,6 +76,7 @@ export default function PlanPanels(p: Readonly<PlanPanelsProps>) {
       <motion.div key={plan.createdMs} variants={stagger} initial="hidden" animate="show" className="space-y-6 pt-1">
         <Section id="verdict">
           <div className="space-y-3">
+            <ClosureNote journey={plan.journeys[evaluation.journeyIndex]!} />
             <PassAlert plan={plan} evaluation={evaluation} units={units} />
             <VerdictCard
               plan={plan}

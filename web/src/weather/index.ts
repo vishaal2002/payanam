@@ -1,6 +1,7 @@
 import { config } from '../config/env';
 import { ApiError } from '../lib/http';
 import { createWeatherEngine } from './engine';
+import { forecastShelf } from '../lib/forecastShelf';
 import { WeatherMonitor, type Budget } from './monitor';
 import { metNorway } from './providers/metNorway';
 import { openMeteo, openMeteoIsFreeTier } from './providers/openMeteo';
@@ -28,7 +29,11 @@ export const weatherMonitor = new WeatherMonitor(BUDGETS);
 
 const providers = config.weatherProviders.map((id) => REGISTRY[id as ProviderId]).filter((p): p is WeatherProvider => Boolean(p));
 
-export const weather = createWeatherEngine({ providers: providers.length ? providers : [openMeteo, metNorway], monitor: weatherMonitor });
+export const weather = createWeatherEngine({
+  providers: providers.length ? providers : [openMeteo, metNorway],
+  monitor: weatherMonitor,
+  shelf: forecastShelf,
+});
 
 export const providerName = (id: ProviderId) => REGISTRY[id].name;
 

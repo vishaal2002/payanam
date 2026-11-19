@@ -13,6 +13,7 @@ import type { PlaceOnRoute } from '../../domain/story';
 import type { TimedStop } from '../../domain/supply';
 import { lensLevel, type Lens } from '../../domain/lenses';
 import { config } from '../../config/env';
+import { loadPayanamStyle } from '../../map/payanamStyle';
 import { RISK_LEVELS, type RiskLevel } from '../../domain/modes';
 import { FACTOR_LABEL } from '../../domain/verdict';
 import type { Evaluation, Plan } from '../../domain/window';
@@ -175,13 +176,24 @@ export function RouteMap({ plan, evaluation, pending, onSelectJourney, units, pa
       return;
     }
     // Leaflet reads a layer's credit from options.attribution; MapLibre's own control stays off.
-    const gl = maplibreGL({ style: config.tiles.style[scheme], attributionControl: false, attribution: config.tiles.attribution } as L.LeafletMaplibreGLOptions);
-    tiles.current = gl.addTo(map);
-    // Regions and suburbs crowd the map under the routes: keep countries, cities and towns.
-    const lib = gl.getMaplibreMap();
-    lib.on('styledata', () => {
-      for (const id of QUIET_LABELS) if (lib.getLayer(id)) lib.setLayoutProperty(id, 'visibility', 'none');
+    let gone = false;
+    void loadPayanamStyle(scheme).then((style) => {
+      if (gone) return;
+      try {
+        const gl = maplibreGL({ style, attributionControl: false, attribution: config.tiles.attribution } as L.LeafletMaplibreGLOptions);
+        tiles.current = gl.addTo(map);
+        // Regions and suburbs crowd the map under the routes: keep countries, cities and towns.
+        const lib = gl.getMaplibreMap();
+        lib.on('styledata', () => {
+          for (const id of QUIET_LABELS) if (lib.getLayer(id)) lib.setLayoutProperty(id, 'visibility', 'none');
+        });
+      } catch {
+        /* No WebGL: the plan still works, the basemap just doesn't draw. */
+      }
     });
+    return () => {
+      gone = true;
+    };
   }, [map, scheme]);
 
   // No trip yet: frame India in the space beside the hero.

@@ -1,9 +1,27 @@
 import { SnowflakeIcon } from '@phosphor-icons/react';
 import { motion, useReducedMotion } from 'motion/react';
+import type { Journey } from '../../domain/journey';
 import { PASS_BY_ID } from '../../domain/passes';
 import type { Evaluation, Plan } from '../../domain/window';
 import { clockParts, type UnitSystem } from '../../lib/format';
 import { SPRING } from '../../lib/motion';
+
+/**
+ * A shut pass the chosen route was sent around, or that was dropped because another route stays open.
+ */
+export function ClosureNote({ journey }: Readonly<{ journey: Journey }>) {
+  const notes = journey.closures;
+  if (!notes?.length) return null;
+  const text = notes
+    .map((n) => {
+      const name = PASS_BY_ID[n.passId]?.name ?? 'That pass';
+      return n.viaName
+        ? `${name} is shut for the season, so this route uses the ${n.viaName}.`
+        : `${name} is shut for the season, so that way isn't offered.`;
+    })
+    .join(' ');
+  return <p className="rounded-[16px] bg-sunken/70 px-3.5 py-3 text-[13px] leading-relaxed text-ink-2 [text-wrap:pretty]">{text}</p>;
+}
 
 /**
  * A seasonal pass on the selected route that's shut, or may be, when you'd reach it. Routing

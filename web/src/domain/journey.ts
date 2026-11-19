@@ -1,4 +1,5 @@
 import type { LngLat, RawRoute } from '../api/routing';
+import type { ClosureNote } from './closure';
 import type { TravelMode } from './modes';
 import { passesOnPath } from './passes';
 import { bearingDeg } from './sun';
@@ -50,6 +51,8 @@ export interface Journey {
   stops: Stop[];
   /** Seasonal mountain passes crossed, in order. */
   passes: { id: string; km: number }[];
+  /** Shut passes this route was sent around, or that were dropped in favour of it. */
+  closures?: ClosureNote[];
 }
 
 const EARTH_KM = 6371.0088;

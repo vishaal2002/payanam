@@ -3,6 +3,7 @@ import { fetchAirQuality } from '../api/airQuality';
 import { fetchElevations } from '../api/elevation';
 import { fetchForecasts } from '../api/forecast';
 import { fetchRoutes } from '../api/routing';
+import { chooseRoutes, orderAlong, closedPassIds, type ClosureNote } from '../domain/closure';
 import { buildJourney, haversineKm, withGrades } from '../domain/journey';
 import { MODES } from '../domain/modes';
 import { assignForecastPoints, buildPlan, forecastDaysNeeded, forecastGridFor, recommend, type Plan } from '../domain/window';
@@ -33,8 +34,42 @@ export async function computePlan(
   if (straight < 0.3) throw new ApiError('Planner', 'client', 'Start and destination are the same place.');
 
   onStage('routes');
-  const raw = await fetchRoutes(mode.profile, [trip.from, ...(trip.via ?? []), trip.to], signal);
-  let journeys = raw.slice(0, 3).map((r, i) => buildJourney(r, mode, i));
+  const nowMs = Date.now();
+  const ends = [trip.from, ...(trip.via ?? []), trip.to];
+  let raw = await fetchRoutes(mode.profile, ends, signal);
+  let closures: ClosureNote[] = [];
+  const choice = chooseRoutes(raw, nowMs);
+  if (choice.retryVia.length) {
+    try {
+      const via = orderAlong(trip.from, trip.to, [...(trip.via ?? []), ...choice.retryVia.map((d) => d.via)]);
+      const again = await fetchRoutes(mode.profile, via, signal);
+      const before = new Set(choice.routes.flatMap((r) => closedPassIds(r.coordinates, nowMs)));
+      const open = chooseRoutes(again, nowMs);
+      const after = new Set(open.routes.flatMap((r) => closedPassIds(r.coordinates, nowMs)));
+      const improved = [...before].some((id) => !after.has(id));
+      if (improved) {
+        raw = open.routes;
+        closures = [
+          ...choice.retryVia.filter((d) => !after.has(d.passId)).map((d) => ({ passId: d.passId, viaName: d.viaName })),
+          ...open.avoided,
+        ];
+      } else {
+        raw = choice.routes;
+        closures = choice.avoided;
+      }
+    } catch (err) {
+      if (isAbort(err)) throw err;
+      raw = choice.routes;
+      closures = choice.avoided;
+    }
+  } else {
+    raw = choice.routes;
+    closures = choice.avoided;
+  }
+  let journeys = raw.slice(0, 3).map((r, i) => {
+    const journey = buildJourney(r, mode, i);
+    return closures.length ? { ...journey, closures } : journey;
+  });
   const longest = Math.max(...journeys.map((j) => j.totalS));
   if (longest > MAX_TRIP_S) {
     throw new ApiError(
@@ -45,7 +80,6 @@ export async function computePlan(
   }
 
   onStage('forecast');
-  const nowMs = Date.now();
   const longestKm = Math.max(...journeys.map((j) => j.distanceKm));
   const assignment = assignForecastPoints(journeys, forecastGridFor(mode.forecastGridDeg, longestKm));
   const allCheckpoints = journeys.flatMap((j) => j.checkpoints);

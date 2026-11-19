@@ -20,17 +20,28 @@ export interface EngineOptions {
   /** How long a fetched forecast stays fresh enough to reuse. */
   ttlMs?: number;
   now?: () => number;
+  /** Survives a reload, so planning the same road again doesn't spend another forecast call. */
+  shelf?: ForecastShelf;
 }
 
-interface Entry {
+export interface ShelfEntry {
   value: PointForecast;
   days: number;
   expiresMs: number;
 }
 
+/** A device store of forecast cells. Reads can fail; the engine then just asks the provider. */
+export interface ForecastShelf {
+  read(keys: string[]): Promise<Map<string, ShelfEntry>>;
+  write(entries: Record<string, ShelfEntry>): void;
+  clear(): void;
+}
+
+type Entry = ShelfEntry;
+
 export const cellKey = (p: LatLng) => `${p.lat.toFixed(3)},${p.lng.toFixed(3)}`;
 
-export function createWeatherEngine({ providers, monitor, ttlMs = 30 * 60_000, now = Date.now }: EngineOptions) {
+export function createWeatherEngine({ providers, monitor, ttlMs = 30 * 60_000, now = Date.now, shelf }: EngineOptions) {
   const cache = new Map<string, Entry>();
   const inflight = new Map<string, Promise<PointForecast | null>>();
 
@@ -57,14 +68,30 @@ export function createWeatherEngine({ providers, monitor, ttlMs = 30 * 60_000, n
       const k = cellKey(p);
       inflight.set(k, new Promise((resolve) => settle.set(k, resolve)));
     }
-    const fill = (p: LatLng, f: PointForecast) => {
+    const written: Record<string, Entry> = {};
+    const take = (p: LatLng, entry: Entry, persist: boolean) => {
       const k = cellKey(p);
-      cache.set(k, { value: f, days, expiresMs: now() + ttlMs });
-      found.set(k, f);
-      settle.get(k)?.(f);
+      cache.set(k, entry);
+      found.set(k, entry.value);
+      if (persist) written[k] = entry;
+      settle.get(k)?.(entry.value);
       settle.delete(k);
       inflight.delete(k);
     };
+    const fill = (p: LatLng, f: PointForecast) => take(p, { value: f, days, expiresMs: now() + ttlMs }, true);
+
+    if (shelf && missing.length) {
+      try {
+        const stored = await shelf.read(missing.map(cellKey));
+        const tShelf = now();
+        for (const p of missing) {
+          const entry = stored.get(cellKey(p));
+          if (entry && entry.expiresMs > tShelf && entry.days >= days) take(p, entry, false);
+        }
+      } catch {
+        /* a broken store just means asking the provider */
+      }
+    }
 
     const reasons: string[] = [];
     try {
@@ -89,6 +116,7 @@ export function createWeatherEngine({ providers, monitor, ttlMs = 30 * 60_000, n
         }
       }
     } finally {
+      if (Object.keys(written).length) shelf?.write(written);
       // Anything not filled is released, so the next call can try again.
       for (const [k, resolve] of settle) {
         resolve(null);
@@ -117,6 +145,9 @@ export function createWeatherEngine({ providers, monitor, ttlMs = 30 * 60_000, n
     forecasts,
     /** Providers in the order they're tried. */
     order: (): ProviderId[] => providers.map((p) => p.id),
-    clear: () => cache.clear(),
+    clear: () => {
+      cache.clear();
+      shelf?.clear();
+    },
   };
 }

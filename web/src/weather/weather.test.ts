@@ -136,6 +136,39 @@ describe('weather engine', () => {
     expect(a.calls.flat()).toHaveLength(4);
   });
 
+  it('reads a fresh cell from the shelf and writes what it fetched, and a refresh drops both', async () => {
+    const stored = new Map<string, { value: PointForecast; days: number; expiresMs: number }>();
+    const shelf = {
+      async read(keys: string[]) {
+        const out = new Map<string, { value: PointForecast; days: number; expiresMs: number }>();
+        for (const k of keys) {
+          const e = stored.get(k);
+          if (e) out.set(k, e);
+        }
+        return out;
+      },
+      write(entries: Record<string, { value: PointForecast; days: number; expiresMs: number }>) {
+        for (const [k, e] of Object.entries(entries)) stored.set(k, e);
+      },
+      clear() {
+        stored.clear();
+      },
+    };
+    const first = fake('open-meteo', 'ok');
+    const engine = createWeatherEngine({ providers: [first], monitor: new WeatherMonitor({}, () => T0, false), now: () => T0, shelf });
+    await engine.forecasts(pts, 3);
+    expect(stored.size).toBe(pts.length);
+    const second = fake('open-meteo', 'ok');
+    const again = createWeatherEngine({ providers: [second], monitor: new WeatherMonitor({}, () => T0, false), now: () => T0, shelf });
+    const out = await again.forecasts(pts, 3);
+    expect(second.calls).toHaveLength(0);
+    expect(out).toHaveLength(pts.length);
+    again.clear();
+    expect(stored.size).toBe(0);
+    await again.forecasts(pts, 3);
+    expect(second.calls.flat()).toHaveLength(pts.length);
+  });
+
   it('fails with every reason when no provider can answer, rather than inventing a forecast', async () => {
     const engine = createWeatherEngine({
       providers: [fake('open-meteo', 'rate_limited'), fake('met-norway', 'rate_limited')],

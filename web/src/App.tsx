@@ -24,6 +24,7 @@ import { defaultUnits, type UnitSystem } from './lib/format';
 import { DOCK_H, GAP, JOURNEY_SURFACE, PANEL_W, SHEET_TOP } from './lib/layout';
 import { EASE, SPRING } from './lib/motion';
 import { saveTrip } from './lib/offline';
+import { whenCorridorReady } from './lib/rememberCorridor';
 import { loadRecent, saveRecent, tripFromSearch, tripToSearch, type TripRequest } from './lib/trip';
 import { sfx } from './sound';
 import { weather } from './weather';
@@ -136,6 +137,11 @@ export default function App() {
   useEffect(() => {
     if (state.status === 'error') sfx.error();
   }, [state.status]);
+  useEffect(() => {
+    const path = plan?.journeys[journeyIndex]?.path;
+    if (!path) return;
+    return whenCorridorReady(path);
+  }, [plan, journeyIndex]);
   const loadingTrip = state.status === 'loading' ? state.trip : null;
   const pending = useMemo(() => (loadingTrip ? { from: loadingTrip.from, to: loadingTrip.to } : null), [loadingTrip]);
   const ends = useMemo(

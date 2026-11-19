@@ -8,6 +8,7 @@
  */
 import type { PlacedStop } from '../hooks/useStops';
 import type { Plan } from '../domain/window';
+import { idbRequest } from './idb';
 import { tripToSearch, type TripRequest } from './trip';
 
 export interface SavedTrip {
@@ -20,7 +21,6 @@ export interface SavedTrip {
   savedMs: number;
 }
 
-const DB = 'payanam';
 const STORE = 'trips';
 /** Plans are a few hundred kB each; a handful covers the trips people actually have coming up. */
 const MAX_SAVED = 5;
@@ -28,37 +28,8 @@ const MAX_SAVED = 5;
 /** The key ignores the deadline: the same road saved for 18:00 opens for a 19:00 deadline too. */
 export const savedKey = (t: TripRequest) => tripToSearch({ ...t, arriveBy: null });
 
-function open(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    if (typeof indexedDB === 'undefined') {
-      reject(new Error('IndexedDB unavailable'));
-      return;
-    }
-    const req = indexedDB.open(DB, 1);
-    req.onupgradeneeded = () => {
-      if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE, { keyPath: 'id' });
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error ?? new Error('IndexedDB open failed'));
-  });
-}
-
 function run<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
-  return open().then(
-    (db) =>
-      new Promise<T>((resolve, reject) => {
-        const tx = db.transaction(STORE, mode);
-        const req = fn(tx.objectStore(STORE));
-        tx.oncomplete = () => {
-          db.close();
-          resolve(req.result);
-        };
-        tx.onerror = () => {
-          db.close();
-          reject(tx.error ?? new Error('IndexedDB request failed'));
-        };
-      }),
-  );
+  return idbRequest(STORE, mode, fn);
 }
 
 export async function listSaved(): Promise<SavedTrip[]> {

@@ -1,5 +1,6 @@
 import { config, type RoutingProfile } from '../config/env';
 import { ApiError, getJson } from '../lib/http';
+import { rememberRoute, routeKey } from '../lib/routeCache';
 
 export type LngLat = [lng: number, lat: number];
 
@@ -62,24 +63,30 @@ export async function fetchRoutes(
   });
   // OSRM servers expose every profile under the "driving" path segment.
   const url = `${config.routing[profile]}/route/v1/driving/${coords}?${params}`;
-  const data = await getJson<OsrmResponse>(url, { service: 'Routing', signal, timeoutMs: 25_000 });
+  // The fetch itself is shared and not tied to one caller: React starts the plan, aborts it, and
+  // starts it again, and the second caller must still receive the route.
+  const routes = await rememberRoute(routeKey(profile, points), async () => {
+    const data = await getJson<OsrmResponse>(url, { service: 'Routing', timeoutMs: 25_000, retries: 1 });
 
-  if (data.code !== 'Ok' || !data.routes?.length) {
-    const msg = data.code === 'NoRoute'
-      ? 'No route connects these two places for this way of travelling.'
-      : data.message ?? 'The routing service could not find a route.';
-    throw new ApiError('Routing', 'client', msg);
-  }
+    if (data.code !== 'Ok' || !data.routes?.length) {
+      const msg = data.code === 'NoRoute'
+        ? 'No route connects these two places for this way of travelling.'
+        : data.message ?? 'The routing service could not find a route.';
+      throw new ApiError('Routing', 'client', msg);
+    }
 
-  return data.routes.map((r) => {
-    const durations = r.legs.flatMap((leg) => leg.annotation?.duration ?? []);
-    return {
-      distanceMeters: r.distance,
-      durationSeconds: r.duration,
-      coordinates: r.geometry.coordinates,
-      segmentDurations: durations.length === r.geometry.coordinates.length - 1 ? durations : null,
-      roads: roadsOf(r),
-      summary: [...new Set(r.legs.flatMap((l) => l.summary.split(/[,;]/)).map((s) => s.trim()).filter(Boolean))].join(', '),
-    };
+    return data.routes.map((r) => {
+      const durations = r.legs.flatMap((leg) => leg.annotation?.duration ?? []);
+      return {
+        distanceMeters: r.distance,
+        durationSeconds: r.duration,
+        coordinates: r.geometry.coordinates,
+        segmentDurations: durations.length === r.geometry.coordinates.length - 1 ? durations : null,
+        roads: roadsOf(r),
+        summary: [...new Set(r.legs.flatMap((l) => l.summary.split(/[,;]/)).map((s) => s.trim()).filter(Boolean))].join(', '),
+      };
+    });
   });
+  if (signal?.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError');
+  return routes;
 }

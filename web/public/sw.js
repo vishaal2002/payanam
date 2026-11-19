@@ -5,8 +5,8 @@
  *  - Built assets (hashed file names never change): cache first.
  *  - The stops index tiles: stale while revalidate.
  *  - The basemap (OpenFreeMap styles, fonts, sprites and vector tiles): stale while revalidate,
- *    capped. Only tiles you have already looked at are kept. Nothing is bulk-downloaded, which keeps
- *    to OpenFreeMap's fair use.
+ *    capped. Tiles already looked at are kept, and so is the corridor of a planned trip. The page
+ *    fetches that corridor on purpose. It stays under the cap, and it is not a download of the map.
  *
  * Forecasts and routes are never cached here: a saved trip keeps its own copy (src/lib/offline.ts),
  * labelled with when it was read, so stale weather can't pass for fresh.
@@ -14,7 +14,7 @@
 const VERSION = 'v1';
 const SHELL = `payanam-shell-${VERSION}`;
 const MAP = `payanam-map-${VERSION}`;
-const MAP_MAX = 1500;
+const MAP_MAX = 2200;
 
 self.addEventListener('install', () => self.skipWaiting());
 
