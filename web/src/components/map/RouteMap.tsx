@@ -852,8 +852,8 @@ export function RouteMap({
   const showPlayhead = map && plan && evaluation && selected && playhead && ready && (!drive || reduce);
 
   return (
-    <div className="relative h-full w-full isolate">
-      <div ref={el} className="h-full w-full" role="region" aria-label={label} aria-roledescription="map" />
+    <div className="relative h-full w-full isolate" role="region" aria-label={label} aria-roledescription="map">
+      <div ref={el} className="h-full w-full" />
       {map && drive && <RouteAuto key={drive.key} map={map} path={drive.path} seconds={DRAW_S} onDone={() => setDrive(null)} />}
       {showPlayhead && (
         <RoutePlayhead map={map} path={selected.path} pathKm={selected.pathKm} km={playhead.km} follow={Boolean(playhead.follow)} padding={padding} />
