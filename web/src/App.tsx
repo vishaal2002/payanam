@@ -320,6 +320,10 @@ export default function App() {
                     onFocus={onFocus}
                     shownBreak={shownBreak}
                     onShowBreak={onShowBreak}
+                    playheadKm={hoverKm}
+                    onReadingKm={setHoverKm}
+                    onPreview={() => {}}
+                    previewing={false}
                     onRefresh={() => {
                       // A refresh means a new read: drop cached cells so every point is fetched again.
                       weather.clear();

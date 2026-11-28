@@ -1,33 +1,35 @@
-import { motion, useReducedMotion } from 'motion/react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { MapFocus } from '../map/RouteMap';
-import { ForecastProvenance } from './ForecastProvenance';
+import { motion, useReducedMotion, type Variants } from 'motion/react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { PhotoPlace } from '../../api/photos';
+import { verdictAt } from '../../domain/answer';
+import { bestMonthsText, roadTraits } from '../../domain/fingerprint';
 import type { Lens } from '../../domain/lenses';
-import type { Supply } from '../../domain/supply';
+import { pauseAdvice, type PauseAdvice } from '../../domain/pause';
+import { readCrossings } from '../../domain/rivers';
+import { sinceLine } from '../../domain/since';
+import { supplyFor, type Supply } from '../../domain/supply';
 import type { Verdict } from '../../domain/verdict';
 import type { Evaluation, Plan } from '../../domain/window';
+import type { HazardsState } from '../../hooks/useHazards';
+import { usePhotos } from '../../hooks/usePhotos';
+import type { RiversState } from '../../hooks/useRivers';
+import type { SeasonState } from '../../hooks/useSeason';
 import type { StopsState } from '../../hooks/useStops';
 import type { StoryState } from '../../hooks/useStory';
-import type { HazardsState } from '../../hooks/useHazards';
-import { HazardAlert } from '../trip/HazardAlert';
-import type { SeasonState } from '../../hooks/useSeason';
-import { SeasonPlanner } from '../trip/SeasonPlanner';
-import type { RiversState } from '../../hooks/useRivers';
-import { RiverWatch } from '../trip/RiverWatch';
 import type { UnitSystem } from '../../lib/format';
-import { rise, SPRING, stagger } from '../../lib/motion';
+import { tripKey } from '../../lib/lastSeen';
+import { EASE, SPRING } from '../../lib/motion';
+import { rememberRoad } from '../../lib/recentRoads';
 import type { TripRequest } from '../../lib/trip';
+import type { MapFocus } from '../map/RouteMap';
 import { DepartureStrip } from '../timeline/DepartureStrip';
-import { AlongTheWay } from '../trip/AlongTheWay';
-import { Milestones } from '../trip/Milestones';
-import { ClosureNote, PassAlert } from '../trip/PassAlert';
 import { PauseCard } from '../trip/PauseCard';
-import type { PauseAdvice } from '../../domain/pause';
-import { RouteLedger } from '../trip/RouteLedger';
 import { RouteList } from '../trip/RouteList';
-import { VerdictCard } from '../trip/VerdictCard';
-import { NavigateLinks } from '../trip/NavigateLinks';
-import { JourneyCardButton } from '../share/JourneyCardButton';
+import { SeasonPlanner } from '../trip/SeasonPlanner';
+import { Answer } from './Answer';
+import { publishTraits, readSince } from './roadMemory';
+import { RoadStrip } from './RoadStrip';
+import { useReach } from './useReach';
 
 export interface PlanPanelsProps {
   plan: Plan;
@@ -62,168 +64,339 @@ export interface PlanPanelsProps {
   /** The suggested break shown on the map and timeline, if any, and the switch for it. */
   shownBreak: PauseAdvice | null;
   onShowBreak: (advice: PauseAdvice | null) => void;
+  /** Where the playhead is (preview or route hover), km along the selected route; null when none. */
+  playheadKm: number | null;
+  /** The strip reports the km under its reading line while it's in view; null when it's out of view. */
+  onReadingKm: (km: number | null) => void;
+  /** Start the "Preview the drive" playback, and whether it is running. */
+  onPreview: () => void;
+  previewing: boolean;
 }
 
-const SECTIONS = [
-  { id: 'verdict', label: 'Verdict' },
-  { id: 'when', label: 'When' },
-  { id: 'routes', label: 'Routes' },
-  { id: 'road', label: 'Road' },
-  { id: 'story', label: 'Story' },
-  { id: 'season', label: 'Season' },
-  { id: 'stones', label: 'Milestones' },
-] as const;
-type SectionId = (typeof SECTIONS)[number]['id'];
-type Section = (typeof SECTIONS)[number];
+type SectionId = 'answer' | 'when' | 'road' | 'season';
+const LABEL: Record<SectionId, string> = { answer: 'Answer', when: 'When', road: 'Road', season: 'Season' };
+
+/** Layers arrive once per plan, gently: opacity and 8 px. */
+const rise: Variants = { hidden: { opacity: 0, y: 8 }, show: { opacity: 1, y: 0, transition: SPRING.settle } };
+const stagger: Variants = { hidden: {}, show: { transition: { staggerChildren: 0.06, delayChildren: 0.04 } } };
 
 /**
- * Everything about a ready plan, in reading order. Loaded on demand (it isn't needed on the first
- * screen), with a sticky contents bar that tracks where you are, so a long plan reads like a document.
+ * Everything about a ready plan, in four layers: the answer (with the worth-it break as its
+ * alternative), when to leave (phones; desktop has the dock), the road as you'll drive it, and
+ * another month. A sticky bar of at most four chips tracks where you are.
  */
 export default function PlanPanels(p: Readonly<PlanPanelsProps>) {
-  const { plan, evaluation, units } = p;
-  const sections = p.docked ? SECTIONS.filter((s) => s.id !== 'when') : SECTIONS;
+  const { plan, evaluation, units, trip, journeyIndex } = p;
+  const journey = plan.journeys[journeyIndex]!;
+  const verdict = useMemo(() => verdictAt(plan, evaluation, units), [plan, evaluation, units]);
+  const reach = useReach(trip, journey, units);
+  const storyReady = p.story.status === 'ready' ? p.story : null;
+  const places = useMemo(() => storyReady?.places ?? [], [storyReady]);
+  const borders = useMemo(() => storyReady?.borders ?? [], [storyReady]);
+
+  // The worth-it break for the departure on screen, at a story place when one fits.
+  const supplyStops = p.supply?.stops;
+  const breakAdvice = useMemo(() => {
+    const a = pauseAdvice(plan, evaluation.journeyIndex, evaluation.offset, supplyStops ?? [], places);
+    // A break that makes you miss your "arrive by" isn't advice.
+    return a && (plan.deadlineMs === null || a.paused.arriveMs <= plan.deadlineMs) ? a : null;
+  }, [plan, evaluation.journeyIndex, evaluation.offset, supplyStops, places]);
+
+  const photoPlaces = useMemo<PhotoPlace[]>(
+    () => places.map((pl) => ({ key: String(pl.pageId), title: pl.title, wikidata: pl.wikidata ?? null, image: pl.image ?? null, lat: pl.lat, lng: pl.lng })),
+    [places],
+  );
+  const photosState = usePhotos(photoPlaces, Boolean(storyReady));
+  const photos = useMemo(() => (photosState.status === 'ready' ? photosState.photos : new Map()), [photosState]);
+
+  const shown = p.shownBreak ? p.shownBreak.paused : evaluation;
+  const crossings = p.rivers.status === 'ready' ? p.rivers.crossings : null;
+  const riverReadings = useMemo(() => (crossings ? readCrossings(crossings, shown, plan.createdMs) : []), [crossings, shown, plan.createdMs]);
+
+  const since = useSince(plan, trip, p.verdict, units);
+  useRoadMemory(p, journey);
+
+  const rec = plan.evaluations[plan.recommended.journeyIndex]![plan.recommended.offset]!;
+  const passShut = evaluation.readings.some((r) => r.checkpoint.passId && r.assessment?.levels.closure === 4);
+  const seasonMatters = rec.worst >= 3 || passShut;
+  const pick = usePick(p);
+
+  const sections: SectionId[] = p.docked ? ['answer', 'road', 'season'] : ['answer', 'when', 'road', 'season'];
   const active = useActiveSection(plan.createdMs, sections);
+  const unreachable = Boolean(reach?.sentence);
+  const nearName = reach?.near ?? null;
+
+  const season = (
+    <Layer id="season">
+      <SeasonPlanner plan={plan} evaluation={evaluation} season={p.season} units={units} onFocus={p.onFocus} matters={seasonMatters} />
+    </Layer>
+  );
 
   return (
     <div>
       <SectionNav active={active} sections={sections} />
-      <motion.div key={plan.createdMs} variants={stagger} initial="hidden" animate="show" className="space-y-6 pt-1">
-        <Section id="verdict">
-          <div className="space-y-3">
-            <ClosureNote journey={plan.journeys[evaluation.journeyIndex]!} />
-            <HazardAlert plan={plan} evaluation={evaluation} hazards={p.hazards} units={units} onFocus={p.onFocus} />
-            <PassAlert plan={plan} evaluation={evaluation} units={units} />
-            <VerdictCard
-              plan={plan}
-              verdict={p.verdict}
-              selected={evaluation}
-              isRecommended={p.offset === plan.recommended.offset && p.journeyIndex === plan.recommended.journeyIndex}
-              onReset={p.onReset}
-              destination={p.trip?.to.name ?? ''}
-              actions={
-                p.trip && (
-                  <>
-                    <NavigateLinks plan={plan} selected={evaluation} trip={p.trip} />
-                    <JourneyCardButton plan={plan} evaluation={evaluation} verdict={p.verdict} trip={p.trip} story={p.story} units={units} />
-                  </>
-                )
-              }
-            />
+      <motion.div key={plan.createdMs} variants={stagger} initial="hidden" animate="show" className="space-y-8 pt-2">
+        <Layer id="answer">
+          <Answer
+            plan={plan}
+            evaluation={evaluation}
+            verdict={verdict}
+            units={units}
+            trip={trip}
+            reach={reach}
+            since={since}
+            hazards={p.hazards}
+            story={p.story}
+            breakAdvice={breakAdvice}
+            onShowBreak={p.onShowBreak}
+            onFocus={p.onFocus}
+            onReset={p.onReset}
+            onPick={pick}
+            onRefresh={p.onRefresh}
+            showPreview={!p.docked}
+            onPreview={p.onPreview}
+            previewing={p.previewing}
+          />
+          {breakAdvice && !unreachable && (
             <PauseCard
+              advice={breakAdvice}
               plan={plan}
-              evaluation={evaluation}
-              supply={p.supply}
               units={units}
-              destination={p.trip?.to.name ?? ''}
+              destination={trip?.to.name ?? ''}
+              photo={breakAdvice.place ? photos.get(String(breakAdvice.place.pageId)) ?? null : null}
               onFocus={p.onFocus}
               shown={p.shownBreak !== null}
               onShow={p.onShowBreak}
             />
-            <ForecastProvenance plan={plan} onRefresh={p.onRefresh} />
-          </div>
-        </Section>
+          )}
+        </Layer>
+        {seasonMatters && season}
         {!p.docked && (
-          <Section id="when">
-            <div className="space-y-3">
-              <DepartureStrip plan={plan} journeyIndex={p.journeyIndex} offset={p.offset} onOffset={p.onOffset} />
-              {p.inlineChart && <div className="tile h-[300px] rounded-[20px] p-3">{p.inlineChart}</div>}
+          <Layer id="when">
+            <h2 className="title plan-title text-ink">
+              When <em>to leave</em>
+            </h2>
+            <div className="mt-3 space-y-4">
+              <DepartureStrip plan={plan} journeyIndex={journeyIndex} offset={p.offset} onOffset={p.onOffset} />
+              {p.inlineChart && <div className="h-[300px]">{p.inlineChart}</div>}
+              <RouteList plan={plan} offset={p.offset} journeyIndex={journeyIndex} onSelect={p.onSelectJourney} units={units} />
             </div>
-          </Section>
+          </Layer>
         )}
-        <Section id="routes">
-          <RouteList plan={plan} offset={p.offset} journeyIndex={p.journeyIndex} onSelect={p.onSelectJourney} units={units} />
-        </Section>
-        <Section id="road">
-          <div className="space-y-3">
-            <RouteLedger plan={plan} evaluation={evaluation} lens={p.lens} onLens={p.onLens} stops={p.stops} supply={p.supply} units={units} />
-            <RiverWatch plan={plan} evaluation={evaluation} rivers={p.rivers} units={units} onFocus={p.onFocus} />
-          </div>
-        </Section>
-        <Section id="story">
-          <AlongTheWay
+        <Layer id="road">
+          {p.docked && plan.journeys.length > 1 && (
+            <div className="mb-8">
+              <RouteList plan={plan} offset={p.offset} journeyIndex={journeyIndex} onSelect={p.onSelectJourney} units={units} />
+            </div>
+          )}
+          <RoadStrip
             plan={plan}
-            evaluation={evaluation}
-            story={p.story}
-            supply={p.supply}
-            from={p.trip?.from.name ?? 'Start'}
-            to={p.trip?.to.name ?? 'Destination'}
+            evaluation={shown}
+            journey={journey}
+            from={trip?.from.name ?? 'the start'}
+            to={trip?.to.name ?? 'the destination'}
+            endTitle={unreachable ? `The road ends${nearName ? ` near ${nearName}` : ''}` : undefined}
             units={units}
+            places={places}
+            borders={borders}
+            storyLoading={p.story.status === 'loading'}
+            supply={p.supply}
+            rivers={riverReadings}
+            pause={p.shownBreak}
+            photos={photos}
+            lens={p.lens}
+            onLens={p.onLens}
             onFocus={p.onFocus}
+            playheadKm={p.playheadKm}
+            onReadingKm={p.onReadingKm}
+            onPreview={p.onPreview}
+            previewing={p.previewing}
           />
-        </Section>
-        <Section id="season">
-          <SeasonPlanner plan={plan} evaluation={evaluation} season={p.season} units={units} onFocus={p.onFocus} />
-        </Section>
-        <Section id="stones">
-          <Milestones plan={plan} evaluation={evaluation} destination={p.trip?.to.name ?? ''} lens={p.lens} units={units} onFocus={p.onFocus} />
-        </Section>
+        </Layer>
+        {!seasonMatters && season}
       </motion.div>
     </div>
   );
 }
 
-function Section({ id, children }: Readonly<{ id: SectionId; children: ReactNode }>) {
+function Layer({ id, children }: Readonly<{ id: SectionId; children: ReactNode }>) {
   return (
-    <motion.section id={`plan-${id}`} data-plan-section={id} variants={rise} className="scroll-mt-20">
+    <motion.section id={`plan-${id}`} data-plan-section={id} tabIndex={-1} variants={rise} className="scroll-mt-20 outline-none">
       {children}
     </motion.section>
   );
 }
 
-/** Which section is under the reading line (a band near the top of whatever is scrolling). */
-function useActiveSection(planKey: number, sections: readonly Section[]): SectionId {
-  const [active, setActive] = useState<SectionId>('verdict');
+/**
+ * Select a departure and a route together. The app's setters each start from the selection as it
+ * was rendered, so when both change, the route is pinned first and the hour set once that's in.
+ */
+function usePick(p: Readonly<PlanPanelsProps>) {
+  const latest = useRef(p);
   useEffect(() => {
-    const visible = new Set<SectionId>();
-    const els = [...document.querySelectorAll<HTMLElement>('[data-plan-section]')];
-    // The root is the viewport: it accounts for clipping by the panel's own scroller on desktop.
-    const io = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries) {
-          const id = (e.target as HTMLElement).dataset.planSection as SectionId;
-          if (e.isIntersecting) visible.add(id);
-          else visible.delete(id);
-        }
-        const first = sections.find((s) => visible.has(s.id));
-        if (first) setActive(first.id);
-      },
-      { rootMargin: '-18% 0px -62% 0px' },
-    );
-    els.forEach((el) => io.observe(el));
-    return () => io.disconnect();
-  }, [planKey, sections]);
-  return active;
+    latest.current = p;
+  });
+  return useCallback((offset: number, journeyIndex: number) => {
+    const cur = latest.current;
+    if (journeyIndex === cur.journeyIndex) return cur.onOffset(offset);
+    if (offset === cur.offset) return cur.onSelectJourney(journeyIndex);
+    cur.onSelectJourney(journeyIndex);
+    requestAnimationFrame(() => requestAnimationFrame(() => latest.current.onOffset(offset)));
+  }, []);
 }
 
-function SectionNav({ active, sections }: Readonly<{ active: SectionId; sections: readonly Section[] }>) {
-  const reduce = useReducedMotion();
+/** "Since yesterday 9:10 PM: ..." from the snapshot stored before this plan, read once per plan. */
+function useSince(plan: Plan, trip: TripRequest | null, verdict: Verdict, units: UnitSystem): string | null {
+  // `readSince` is idempotent per plan (StrictMode's double render reads the stored snapshot once,
+  // then saves this plan's), so it's safe to derive here.
+  const read = useMemo(() => (trip ? readSince(plan, trip, verdict.tone) : null), [plan, trip, verdict.tone]);
+  if (!read?.prev) return null;
+  return sinceLine(read.prev, read.now, units, plan.createdMs);
+}
+
+/**
+ * The road's traits, for the header's kolam and the home's "Your roads": worked out from the plan,
+ * and filled in as rivers, borders, stops and the season load. Read at the recommended departure,
+ * so scrubbing doesn't redraw the kolam.
+ */
+function useRoadMemory(p: Readonly<PlanPanelsProps>, journey: Plan['journeys'][number]) {
+  const { plan, trip, journeyIndex, stops, rivers, season, story } = p;
+  const recAt = plan.evaluations[journeyIndex]![plan.recommended.offset]!;
+  const recSupply = useMemo(
+    () => (trip && stops.status === 'ready' ? supplyFor(plan, recAt, stops.stops, trip.mode, trip.evRangeKm ?? null) : null),
+    [plan, recAt, stops, trip],
+  );
+  const traits = useMemo(
+    () =>
+      roadTraits(journey, {
+        evaluation: recAt,
+        rivers: rivers.status === 'ready' ? rivers.crossings.length : null,
+        borders: story.status === 'ready' ? story.borders.length : null,
+        bestMonths: season.status === 'ready' && season.journeyId === journey.id ? bestMonthsText(season.outlook) : null,
+        supplyGapKm: recSupply ? (recSupply.gap ? recSupply.gap.toKm - recSupply.gap.fromKm : 0) : null,
+      }),
+    [journey, recAt, rivers, story, season, recSupply],
+  );
+  const best = plan.recommended.journeyIndex;
+  useEffect(() => {
+    if (!trip) return;
+    publishTraits(tripKey(trip), traits);
+    // Only the recommended road is "your road"; trying another route doesn't replace it.
+    if (journeyIndex === best) rememberRoad(trip, traits);
+  }, [trip, traits, journeyIndex, best]);
+}
+
+/**
+ * Which layer is under the reading line (30% down whatever scrolls). Once the scroller hits its
+ * end, the last layer is active, so short final layers still light their chip.
+ */
+function useActiveSection(planKey: number, sections: readonly SectionId[]): SectionId {
+  const [active, setActive] = useState<SectionId>('answer');
+  const key = sections.join(',');
+  useEffect(() => {
+    const ids = key.split(',') as SectionId[];
+    const first = document.querySelector<HTMLElement>('[data-plan-section]');
+    const scroller = scrollParent(first);
+    const target: HTMLElement | Window = scroller ?? window;
+    let raf = 0;
+    const read = () => {
+      raf = 0;
+      const top = scroller ? scroller.getBoundingClientRect().top : 0;
+      const h = scroller ? scroller.clientHeight : window.innerHeight;
+      const atEnd = scroller
+        ? scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 4
+        : window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 4;
+      const line = top + h * 0.3;
+      let current: SectionId = ids[0]!;
+      for (const id of ids) {
+        const el = document.getElementById(`plan-${id}`);
+        if (el && el.getBoundingClientRect().top <= line) current = id;
+      }
+      if (atEnd) {
+        // At the end, the lowest layer that's in view wins.
+        const visible = ids.filter((id) => {
+          const r = document.getElementById(`plan-${id}`)?.getBoundingClientRect();
+          return r && r.top < top + h;
+        });
+        current = visible[visible.length - 1] ?? current;
+      }
+      setActive(current);
+    };
+    const onScroll = () => {
+      if (!raf) raf = requestAnimationFrame(read);
+    };
+    read();
+    target.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll);
+    return () => {
+      target.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, [planKey, key]);
+  return sections.includes(active) ? active : sections[0]!;
+}
+
+function scrollParent(el: HTMLElement | null): HTMLElement | null {
+  for (let p = el?.parentElement ?? null; p; p = p.parentElement) {
+    const o = getComputedStyle(p).overflowY;
+    if ((o === 'auto' || o === 'scroll') && p.scrollHeight > p.clientHeight + 1) return p;
+  }
+  return null;
+}
+
+/** Move whatever scrolls the plan so a layer's top sits under the sticky bar; nothing else moves. */
+function scrollToLayer(id: SectionId, reduce: boolean) {
+  const el = document.getElementById(`plan-${id}`);
+  if (!el) return;
+  const nav = document.querySelector<HTMLElement>('[data-plan-nav]');
+  const offset = (nav?.offsetHeight ?? 0) + 8;
+  const scroller = scrollParent(el);
+  const behavior: ScrollBehavior = reduce ? 'auto' : 'smooth';
+  if (scroller) {
+    scroller.scrollTo({ top: scroller.scrollTop + el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - offset, behavior });
+  } else {
+    window.scrollTo({ top: window.scrollY + el.getBoundingClientRect().top - offset, behavior });
+  }
+  el.focus({ preventScroll: true });
+}
+
+function SectionNav({ active, sections }: Readonly<{ active: SectionId; sections: readonly SectionId[] }>) {
+  const reduce = Boolean(useReducedMotion());
   const bar = useRef<HTMLDivElement>(null);
 
-  // Keep the active chip in view on narrow panels.
+  // Keep the active chip in view on narrow panels, moving only the chip bar.
   useEffect(() => {
-    bar.current?.querySelector<HTMLElement>(`[data-chip="${active}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
+    const b = bar.current;
+    const chip = b?.querySelector<HTMLElement>(`[data-chip="${active}"]`);
+    if (!b || !chip) return;
+    const left = chip.offsetLeft - (b.clientWidth - chip.offsetWidth) / 2;
+    b.scrollTo({ left: Math.max(0, left), behavior: reduce ? 'auto' : 'smooth' });
   }, [active, reduce]);
 
   return (
-    <nav
-      aria-label="Plan sections"
-      className="sticky top-0 z-10 -mx-4 mb-3 bg-[color-mix(in_srgb,var(--panel)_84%,transparent)] px-4 py-2 backdrop-blur-xl sm:-mx-5 sm:px-5 [mask-image:linear-gradient(to_bottom,black_80%,transparent)]"
-    >
-      <div ref={bar} className="rail flex gap-1 overflow-x-auto rounded-full bg-sunken/70 p-1 shadow-[inset_0_0_0_1px_var(--line-2)]">
+    <nav aria-label="Plan sections" data-plan-nav className="sticky top-0 z-20 -mx-4 bg-panel px-4 pb-2 pt-2 shadow-[0_1px_0_0_var(--line-2)] sm:-mx-5 sm:px-5">
+      <div ref={bar} className="rail flex gap-1 overflow-x-auto rounded-full bg-sunken p-1 shadow-[inset_0_0_0_1px_var(--line-2)]">
         {sections.map((s) => {
-          const on = s.id === active;
+          const on = s === active;
           return (
             <button
-              key={s.id}
+              key={s}
               type="button"
-              data-chip={s.id}
+              data-chip={s}
               aria-current={on ? 'true' : undefined}
-              onClick={() => document.getElementById(`plan-${s.id}`)?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' })}
-              className={`press relative min-h-8 shrink-0 rounded-full px-3 text-[12px] font-medium ${on ? 'text-bg' : 'text-ink-2 hover:text-ink'}`}
+              onClick={() => scrollToLayer(s, reduce)}
+              className={`press relative min-h-11 flex-1 shrink-0 rounded-full px-3.5 text-[13px] font-medium ${on ? 'text-bg' : 'text-ink-2 hover:text-ink'}`}
             >
-              {on && <motion.span layoutId="plan-nav-pill" className="absolute inset-0 rounded-full bg-ink" transition={SPRING.snap} aria-hidden />}
-              <span className="relative">{s.label}</span>
+              {on && (
+                <motion.span
+                  layoutId="plan-nav-pill"
+                  className="absolute inset-0 rounded-full bg-ink"
+                  transition={reduce ? { duration: 0 } : { ...SPRING.snap, ease: EASE.glide }}
+                  aria-hidden
+                />
+              )}
+              <span className="relative">{LABEL[s]}</span>
             </button>
           );
         })}
