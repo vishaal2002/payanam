@@ -47,6 +47,10 @@ const TimeDock = lazy(() => loadDock().then((m) => ({ default: m.TimeDock })));
 const initialTrip = tripFromSearch(window.location.search);
 /** Decided once per page load (StrictMode double-renders must not replay or skip it). */
 const PLAY_INTRO = shouldPlayIntro();
+const TEMP_Q = new URLSearchParams(window.location.search);
+const TEMP_PH = TEMP_Q.get('ph');
+const TEMP_FOLLOW = TEMP_Q.get('follow') === '1';
+const TEMP_SKY = TEMP_Q.get('sky') as 'night' | null;
 
 
 export default function App() {
@@ -62,6 +66,7 @@ export default function App() {
   const [intro, setIntro] = useState(PLAY_INTRO);
   const [handoff, setHandoff] = useState(PLAY_INTRO);
   const [dockOpen, setDockOpen] = useState(false);
+  const [TEMP_HOVER, setTempHover] = useState<number | null>(null);
 
   const plan = state.status === 'ready' ? state.plan : null;
   const trip = state.status === 'idle' ? initialTrip : state.trip;
@@ -220,6 +225,9 @@ export default function App() {
           ends={ends}
           focus={focus}
           controls={controls}
+          playhead={TEMP_HOVER !== null ? { km: TEMP_HOVER } : TEMP_PH ? { km: +TEMP_PH, follow: TEMP_FOLLOW } : null}
+          onRouteHover={setTempHover}
+          skyTone={TEMP_SKY}
         />
         </Suspense>
       </motion.main>

@@ -322,8 +322,9 @@ body::after {
   background: var(--bg);
   font-family: var(--font-sans);
 }
-/* Tint the basemap into the brand's own land: cool sage by day, deep neel by night. */
-.leaflet-tile-pane {
+/* Raster tiles (a self-hosted fallback) are tinted into the brand's land by filter. The vector
+   basemap is painted in those colours directly (map/payanamStyle.ts), so it takes no filter. */
+.leaflet-tile-pane .leaflet-layer {
   filter: var(--tile-filter);
   transition: filter 500ms var(--ease-glide);
 }
@@ -380,6 +381,10 @@ body::after {
 .leaflet-tooltip.lw-label::before {
   display: none;
 }
+/* The basemap already prints this place's name: the pill would say it twice. */
+.leaflet-tooltip.lw-label.lw-label-off {
+  visibility: hidden;
+}
 
 /* The selected route glows a little into the land under it. */
 .lw-route {
@@ -410,6 +415,13 @@ body::after {
 }
 @keyframes lw-fade {
   to { opacity: 1; }
+}
+/* A new departure's colours fade in over the old ones. */
+.lw-xfade {
+  animation: lw-xfade 240ms var(--ease-glide) both;
+}
+@keyframes lw-xfade {
+  from { opacity: 0; }
 }
 /* The auto that drives a new route as it draws. It sits above the route's ends, and fades out at the end. */
 .lw-auto {
@@ -475,7 +487,7 @@ body::after {
   transform-origin: bottom;
 }
 .lw-in.lw-end-dest span {
-  animation: lw-rise 620ms var(--ease-glide) 1.3s both;
+  animation: lw-rise 620ms var(--ease-glide) var(--delay, 1.3s) both;
 }
 @keyframes lw-rise {
   from { scale: 1 0; opacity: 0; }
@@ -502,14 +514,63 @@ body::after {
   to { scale: 1.4; opacity: 0; }
 }
 
-/* Support stops on the map: small lettered discs, colour by kind. */
+/* Support stops on the map: small lettered discs, colour by kind. The marker box is the hit area
+   (44 px on touch screens); the disc sits in its middle. */
+.lw-pin,
+.lw-tick {
+  display: grid;
+  place-items: center;
+}
+.lw-pin > *,
+.lw-tick > * {
+  grid-area: 1 / 1;
+}
 .lw-stop {
   display: grid;
   place-items: center;
+  width: 18px;
+  height: 18px;
   border-radius: 999px;
-  font: 700 9px/1 var(--font-sans);
+  font: 700 10px/1 var(--font-sans);
   color: #fff;
   box-shadow: 0 0 0 2px var(--raised), 0 4px 10px -4px rgb(0 0 0 / 0.5);
+}
+.lw-pin .lw-stop {
+  width: 20px;
+  height: 20px;
+  box-shadow: 0 0 0 2px var(--raised), 0 0 0 3.5px color-mix(in srgb, var(--ink) 55%, transparent), 0 6px 14px -4px rgb(0 0 0 / 0.55);
+}
+/* Everything else: a pulli dot on the route that opens into its pin on hover, tap or up close. */
+.lw-tick-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--raised);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 70%, transparent);
+  transition: opacity 140ms ease-out;
+}
+.lw-tick .lw-stop {
+  opacity: 0;
+  scale: 0.3;
+  transition: opacity 140ms ease-out, scale 180ms var(--ease-glide);
+}
+.lw-tick:hover .lw-stop,
+.lw-tick-open .lw-stop,
+.zoom-pin .lw-tick .lw-stop {
+  opacity: 1;
+  scale: 1;
+}
+.lw-tick:hover .lw-tick-dot,
+.lw-tick-open .lw-tick-dot,
+.zoom-pin .lw-tick .lw-tick-dot {
+  opacity: 0;
+}
+.lw-tick:hover,
+.lw-tick-open {
+  z-index: 1000 !important;
+}
+.leaflet-container:not(.zoom-mid) .lw-tick {
+  display: none;
 }
 .lw-stop-fuel { background: #16181a; }
 .lw-stop-ev { background: #1f8a70; }
@@ -523,8 +584,8 @@ body::after {
   filter: grayscale(1);
   text-decoration: line-through;
 }
-.leaflet-container:not(.zoom-near) .lw-stop-food,
-.leaflet-container:not(.zoom-near) .lw-stop-toilets {
+.leaflet-container:not(.zoom-near) .lw-tick-food,
+.leaflet-container:not(.zoom-near) .lw-tick-toilets {
   display: none;
 }
 
@@ -538,11 +599,49 @@ body::after {
   background: linear-gradient(var(--milestone) 0 45%, var(--raised) 45%);
   box-shadow: inset 0 0 0 1.2px var(--ink), 0 4px 10px -3px rgb(0 0 0 / 0.5);
   transform-origin: bottom;
-  animation: lw-rise 520ms var(--ease-glide) calc(1.4s + var(--i, 0) * 70ms) both;
+  animation: lw-rise 520ms var(--ease-glide) var(--delay, 0s) both;
+}
+
+/* The playhead: the mini auto parked where you'll be, a pulli dot under its wheels. */
+.lw-playhead {
+  pointer-events: none;
+  animation: lw-fade 260ms ease-out both;
+}
+.lw-playhead-body {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.lw-playhead-tilt {
+  display: block;
+  transform-origin: 50% 100%;
+  filter: drop-shadow(0 3px 4px rgb(var(--shadow) / 0.4));
+}
+.lw-playhead-tilt > span {
+  display: block;
+}
+.lw-playhead-dot {
+  position: absolute;
+  left: 50%;
+  bottom: -4px;
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  border-radius: 999px;
+  background: var(--brand);
+  box-shadow: 0 0 0 2px var(--raised);
 }
 
 .lw-wind {
   transition: opacity 300ms ease;
+}
+/* Reduced motion: nothing on the map waits for a line that no longer draws. */
+@media (prefers-reduced-motion: reduce) {
+  .leaflet-container *,
+  .leaflet-container *::before {
+    animation-delay: 0s !important;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
