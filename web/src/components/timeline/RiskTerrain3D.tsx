@@ -32,9 +32,13 @@ export default function RiskTerrain3D({ plan, journeyIndex, offset, onOffset, un
   // The render loop reads these without re-creating the scene.
   const offsetRef = useRef(offset);
   const onOffsetRef = useRef(onOffset);
+  /** Asks the scene for a frame (it renders on demand). */
+  const requestRef = useRef<() => void>(() => undefined);
   useEffect(() => {
     offsetRef.current = offset;
     onOffsetRef.current = onOffset;
+    // A new departure: the trip slides to it, a frame at a time, then rendering stops again.
+    requestRef.current();
   }, [offset, onOffset]);
 
   const journey = plan.journeys[journeyIndex]!;
@@ -290,32 +294,53 @@ export default function RiskTerrain3D({ plan, journeyIndex, offset, onOffset, un
       camera.aspect = w / Math.max(1, h);
       camera.updateProjectionMatrix();
     };
-    const ro = new ResizeObserver(resize);
+    const ro = new ResizeObserver(() => {
+      resize();
+      requestRef.current();
+    });
     ro.observe(el);
     resize();
 
+    /*
+     * Rendered on demand: a frame is drawn only while something is changing (the intro flight, the
+     * trip sliding to a new departure, orbit damping settling, a resize). Idle, it costs nothing.
+     */
     let frame = 0;
     let intro = reduce ? 1 : 0;
     const start = camera.position.clone();
-    const loop = () => {
-      frame = requestAnimationFrame(loop);
+    const draw = () => {
+      frame = 0;
+      let busy = false;
       if (intro < 1) {
         intro = Math.min(1, intro + 0.018);
         const e = 1 - Math.pow(1 - intro, 4);
         camera.position.lerpVectors(start, home, e);
+        busy = intro < 1;
       }
       const target = depHours(offsetRef.current);
       if (Math.abs(target - shownDep) > 0.01) {
-        shownDep = reduce ? target : shownDep + (target - shownDep) * 0.16;
+        shownDep = reduce || Math.abs(target - shownDep) < 0.02 ? target : shownDep + (target - shownDep) * 0.16;
         buildTrip(shownDep);
+        busy ||= shownDep !== target;
       }
-      controls.update();
+      // With damping on, update() keeps reporting a change until the orbit has settled.
+      if (controls.update()) busy = true;
       renderer.render(scene, camera);
+      if (busy) request();
     };
-    loop();
+    const request = () => {
+      if (!frame) frame = requestAnimationFrame(draw);
+    };
+    requestRef.current = request;
+    controls.addEventListener('change', request);
+    controls.addEventListener('start', request);
+    request();
 
     return () => {
       cancelAnimationFrame(frame);
+      requestRef.current = () => undefined;
+      controls.removeEventListener('change', request);
+      controls.removeEventListener('start', request);
       ro.disconnect();
       renderer.domElement.removeEventListener('pointerdown', onDown);
       renderer.domElement.removeEventListener('pointerup', onUp);
@@ -330,6 +355,8 @@ export default function RiskTerrain3D({ plan, journeyIndex, offset, onOffset, un
         else mat?.dispose();
       });
       renderer.dispose();
+      // Give the GL context back now rather than at garbage collection (browsers cap live contexts).
+      renderer.forceContextLoss();
       renderer.domElement.remove();
     };
   }, [plan, journey, field, relief, hours, scheme, units]);
@@ -337,10 +364,10 @@ export default function RiskTerrain3D({ plan, journeyIndex, offset, onOffset, un
   return (
     <div className="relative h-full w-full">
       <div ref={host} className="h-full w-full cursor-grab active:cursor-grabbing" />
-      <div className="pointer-events-none absolute bottom-2 left-3 font-mono text-[10px] text-ink-3">
+      <div className="pointer-events-none absolute bottom-2 left-3 font-mono text-[12px] text-ink-3">
         time →
       </div>
-      <div className="pointer-events-none absolute right-3 top-1 font-mono text-[10px] text-ink-3">
+      <div className="pointer-events-none absolute right-3 top-1 font-mono text-[12px] text-ink-3">
         Drag to orbit · click to set departure
       </div>
       {tip && (
