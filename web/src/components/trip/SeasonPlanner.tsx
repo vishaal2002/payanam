@@ -222,7 +222,7 @@ function MonthDetail({
           {name}
           {isTrip && <span className="ml-1.5 font-normal text-ink-3">(your trip)</span>}
         </span>
-        <span className="font-mono text-[13px] uppercase tracking-[0.08em]" style={{ color: level === null ? "var(--ink-3)" : `var(--risk-${level}-ink)` }}>
+        <span className="font-mono text-[13px] uppercase tracking-[0.08em]" style={{ color: level === null ? 'var(--ink-3)' : `var(--risk-${level}-ink)` }}>
           {level === null ? 'No data' : RISK_LEVELS[level]}
         </span>
       </p>

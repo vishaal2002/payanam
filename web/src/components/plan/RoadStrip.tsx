@@ -590,7 +590,7 @@ function Row({
         aria-hidden
       >
         {/* Icons are module constants; picking one per row creates no component. */}
-        {!ends && createElement(iconFor(row), { size: 12, weight: "bold" })}
+        {!ends && createElement(iconFor(row), { size: 12, weight: 'bold' })}
       </span>
 
       <div
@@ -622,8 +622,8 @@ function Row({
           )}
           <span className="min-w-0 flex-1">
             {/* Three lines at most, so rows never collide: a long title takes two of them. */}
-            <span className={`block text-[14px] font-semibold leading-[20px] text-ink ${longTitle ? "line-clamp-2" : "truncate"}`}>{title}</span>
-            {detail && <span className={`text-[13px] leading-[18px] text-ink-2 ${longTitle ? "line-clamp-1" : "line-clamp-2"}`}>{detail}</span>}
+            <span className={`text-[14px] font-semibold leading-[20px] text-ink ${longTitle ? 'line-clamp-2' : 'block truncate'}`}>{title}</span>
+            {detail && <span className={`text-[13px] leading-[18px] text-ink-2 ${longTitle ? 'line-clamp-1' : 'line-clamp-2'}`}>{detail}</span>}
           </span>
         </div>
         {photo && <PhotoCredit photo={photo} units={units} />}
