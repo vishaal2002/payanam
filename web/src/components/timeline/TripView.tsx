@@ -1,8 +1,9 @@
 import { CubeIcon, SquareHalfIcon } from '@phosphor-icons/react';
 import { motion } from 'motion/react';
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useState, type ReactNode } from 'react';
 import type { Pause, Plan } from '../../domain/window';
 import type { UnitSystem } from '../../lib/format';
+import { zoomWorthwhile, type ChartZoom } from '../../lib/timeAxis';
 import { JourneyChart } from './JourneyChart';
 import { sfx } from '../../sound';
 
@@ -11,6 +12,7 @@ const RiskTerrain3D = lazy(() => import('./RiskTerrain3D'));
 
 type View = '2d' | '3d';
 const KEY = 'payanam.tripView';
+const HOUR = 3_600_000;
 
 const supportsWebGL = (() => {
   try {
@@ -20,13 +22,16 @@ const supportsWebGL = (() => {
   }
 })();
 
+/** Orbit controls capture touch, which would trap scrolling: the landscape is offered to fine pointers only. */
+const canOrbit = () => supportsWebGL && !window.matchMedia('(pointer: coarse)').matches;
+
 function initialView(): View {
-  // Orbit controls capture touch, which would trap page scrolling on phones: start those on the 2D chart.
-  if (!supportsWebGL || window.matchMedia('(pointer: coarse)').matches) return '2d';
+  // The chart reads at a glance, so it's the default; the landscape is there for anyone who chose it.
+  if (!canOrbit()) return '2d';
   try {
-    return localStorage.getItem(KEY) === '2d' ? '2d' : '3d';
+    return localStorage.getItem(KEY) === '3d' ? '3d' : '2d';
   } catch {
-    return '3d';
+    return '2d';
   }
 }
 
@@ -38,10 +43,13 @@ interface TripViewProps {
   units: UnitSystem;
   /** A suggested break being shown on the timeline. */
   pause?: Pause | null;
+  /** The km under the pointer on the selected departure's line, for the map's playhead. */
+  onHoverKm?: (km: number | null) => void;
 }
 
 export function TripView(props: Readonly<TripViewProps>) {
   const [view, setView] = useState<View>(initialView);
+  const [zoom, setZoom] = useState<ChartZoom>('trip');
   const choose = (v: View) => {
     setView(v);
     try {
@@ -51,40 +59,50 @@ export function TripView(props: Readonly<TripViewProps>) {
     }
   };
 
+  const { plan, journeyIndex, offset } = props;
+  const e = plan.evaluations[journeyIndex]?.[offset];
+  const tripH = e ? (e.arriveMs - e.departMs) / HOUR + (props.pause?.durationS ?? 0) / 3600 : 0;
+  const totalH = plan.maxOffset + Math.ceil((plan.journeys[journeyIndex]?.totalS ?? 0) / 3600) + 2;
+  const canZoom = view === '2d' && zoomWorthwhile(tripH, totalH);
+
   return (
     <div className="flex h-full flex-col">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-2 pb-1">
         <h3 className="title text-ink">
           Your trip <em>through the forecast</em>
         </h3>
-        {supportsWebGL && (
-          <div className="relative flex rounded-full bg-bg/70 p-0.5 text-[11px] shadow-[inset_0_0_0_1px_var(--line-2)]" role="radiogroup" aria-label="Chart view">
-            {(
-              [
-                ['2d', 'Chart', SquareHalfIcon],
-                ['3d', 'Landscape', CubeIcon],
-              ] as const
-            ).map(([id, label, Icon]) => (
-              <button
-                key={id}
-                type="button"
-                role="radio"
-                aria-checked={view === id}
-                onClick={() => {
-                  if (view !== id) sfx.tap();
-                  choose(id);
-                }}
-                className={`press relative flex items-center gap-1 rounded-full px-2.5 py-1 font-medium ${view === id ? 'text-bg' : 'text-ink-2 hover:text-ink'}`}
-              >
-                {view === id && (
-                  <motion.span layoutId="view-pill" className="absolute inset-0 rounded-full bg-ink" transition={{ type: 'spring', stiffness: 480, damping: 36 }} aria-hidden />
-                )}
-                <Icon size={13} weight={view === id ? 'fill' : 'regular'} className="relative" />
-                <span className="relative">{label}</span>
-              </button>
-            ))}
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {canZoom && (
+            <Segmented
+              label="Hours shown"
+              value={zoom}
+              onChange={(z) => {
+                if (z !== zoom) sfx.tap();
+                setZoom(z);
+              }}
+              options={[
+                ['trip', 'Around the trip'],
+                ['all', 'All 48 h'],
+              ]}
+              pill="zoom-pill"
+            />
+          )}
+          {canOrbit() && (
+            <Segmented
+              label="Chart view"
+              value={view}
+              onChange={(v) => {
+                if (v !== view) sfx.tap();
+                choose(v);
+              }}
+              options={[
+                ['2d', 'Chart', <SquareHalfIcon key="2d" size={13} weight={view === '2d' ? 'fill' : 'regular'} className="relative" />],
+                ['3d', 'Landscape', <CubeIcon key="3d" size={13} weight={view === '3d' ? 'fill' : 'regular'} className="relative" />],
+              ]}
+              pill="view-pill"
+            />
+          )}
+        </div>
       </div>
       <div className="min-h-0 flex-1">
         {view === '3d' ? (
@@ -92,9 +110,36 @@ export function TripView(props: Readonly<TripViewProps>) {
             <RiskTerrain3D {...props} />
           </Suspense>
         ) : (
-          <JourneyChart {...props} />
+          <JourneyChart {...props} zoom={canZoom ? zoom : 'all'} />
         )}
       </div>
+    </div>
+  );
+}
+
+function Segmented<T extends string>({
+  label,
+  value,
+  onChange,
+  options,
+  pill,
+}: Readonly<{ label: string; value: T; onChange: (v: T) => void; options: readonly (readonly [T, string, ReactNode?])[]; pill: string }>) {
+  return (
+    <div className="relative flex rounded-full bg-bg/70 p-0.5 text-[12px] shadow-[inset_0_0_0_1px_var(--line-2)]" role="radiogroup" aria-label={label}>
+      {options.map(([id, text, icon]) => (
+        <button
+          key={id}
+          type="button"
+          role="radio"
+          aria-checked={value === id}
+          onClick={() => onChange(id)}
+          className={`press relative flex min-h-8 items-center gap-1 rounded-full px-2.5 font-medium ${value === id ? 'text-bg' : 'text-ink-2 hover:text-ink'}`}
+        >
+          {value === id && <motion.span layoutId={pill} className="absolute inset-0 rounded-full bg-ink" transition={{ type: 'spring', stiffness: 480, damping: 36 }} aria-hidden />}
+          {icon}
+          <span className="relative">{text}</span>
+        </button>
+      ))}
     </div>
   );
 }

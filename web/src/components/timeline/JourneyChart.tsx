@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { RISK_LEVELS } from '../../domain/modes';
+import { kmAtTime } from '../../domain/playhead';
 import { evaluate, riskField, type Pause, type Plan } from '../../domain/window';
 import { useColorScheme } from '../../hooks/useColorScheme';
 import { clock, dayLabel, distance, hourLabel, type UnitSystem } from '../../lib/format';
 import { mixHex, resolveRiskColors, RISK_INTENSITY } from '../../lib/riskStyle';
+import { chartWindow, hourAxis, type ChartZoom, type TimeWindow } from '../../lib/timeAxis';
 
 interface JourneyChartProps {
   plan: Plan;
@@ -13,21 +15,34 @@ interface JourneyChartProps {
   units: UnitSystem;
   /** A suggested break being shown: the line pauses there, and everything after it runs later. */
   pause?: Pause | null;
+  /** Zoom the hours to the trip (a short trip's line then has a readable lean), or show them all. */
+  zoom?: ChartZoom;
+  /** The km where the selected departure's line is at the hour under the pointer, for the map's playhead. */
+  onHoverKm?: (km: number | null) => void;
 }
 
 const HOUR = 3_600_000;
-const PAD = { l: 56, r: 12, t: 10, b: 26 };
+const PAD = { l: 56, r: 12, t: 10, b: 30 };
+/** A touch travels this far before it counts as a scrub or a scroll. */
+const LOCK_PX = 8;
+const MONO = '12px "Geist Mono Variable", ui-monospace, monospace';
+const SANS_BOLD = '600 12px "Geist Variable", system-ui, sans-serif';
+
+type Gesture = { id: number; x: number; y: number; mode: 'pending' | 'scrub' | 'scroll' };
 
 /**
  * Time-distance view. Each cell is the forecast risk at a checkpoint for an hour; the line is
- * where you'll be. Dragging the line moves the departure.
+ * where you'll be. Dragging sideways along it moves the departure. On touch, an up or down swipe
+ * is left to the page, so the chart never traps scrolling.
  */
-export function JourneyChart({ plan, journeyIndex, offset, onOffset, units, pause = null }: JourneyChartProps) {
+export function JourneyChart({ plan, journeyIndex, offset, onOffset, units, pause = null, zoom = 'all', onHoverKm }: Readonly<JourneyChartProps>) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [hover, setHover] = useState<{ x: number; y: number; text: string } | null>(null);
-  const dragging = useRef(false);
+  const gesture = useRef<Gesture | null>(null);
+  /** The hours shown are held still while scrubbing, so the line doesn't run away from the finger. */
+  const [held, setHeld] = useState<TimeWindow | null>(null);
   const scheme = useColorScheme();
 
   const journey = plan.journeys[journeyIndex]!;
@@ -36,6 +51,14 @@ export function JourneyChart({ plan, journeyIndex, offset, onOffset, units, paus
   );
   const hours = Math.max(2, Math.min(coverage, plan.maxOffset + Math.ceil(journey.totalS / 3600) + 2));
   const field = useMemo(() => riskField(plan, journeyIndex, hours), [plan, journeyIndex, hours]);
+  const shown = useMemo(
+    () => (pause ? evaluate(plan, journeyIndex, offset, pause) : plan.evaluations[journeyIndex]![offset]!),
+    [plan, journeyIndex, offset, pause],
+  );
+  const depH = (shown.departMs - plan.anchorMs) / HOUR;
+  const tripH = (shown.arriveMs - shown.departMs) / HOUR;
+  const auto = chartWindow(depH, tripH, hours, zoom);
+  const { t0, t1 } = held ?? auto;
 
   const cps = journey.checkpoints;
   const total = journey.distanceKm;
@@ -71,12 +94,13 @@ export function JourneyChart({ plan, journeyIndex, offset, onOffset, units, paus
 
   const plotW = Math.max(1, size.w - PAD.l - PAD.r);
   const plotH = Math.max(1, size.h - PAD.t - PAD.b);
-  const xOf = (t: number) => PAD.l + (t / hours) * plotW;
+  const xOf = (t: number) => PAD.l + ((t - t0) / Math.max(1e-6, t1 - t0)) * plotW;
   const yOf = (km: number) => PAD.t + (km / total) * plotH;
 
   useEffect(() => {
     const c = canvas.current;
-    if (!c || size.w === 0) return;
+    // A collapsing dock can shrink the chart to nothing for a frame: an empty canvas has nothing to draw.
+    if (!c || size.w < 2 || size.h < 2) return;
     const dpr = window.devicePixelRatio || 1;
     c.width = size.w * dpr;
     c.height = size.h * dpr;
@@ -106,8 +130,9 @@ export function JourneyChart({ plan, journeyIndex, offset, onOffset, units, paus
       const y0 = yOf(k0);
       const y1 = yOf(k1);
       row.forEach((level, h) => {
-        const x0 = xOf(Math.max(0, h - 0.5));
-        const x1 = xOf(Math.min(hours, h + 0.5));
+        if (h + 0.5 < t0 || h - 0.5 > t1) return;
+        const x0 = xOf(Math.max(t0, h - 0.5));
+        const x1 = xOf(Math.min(t1, h + 0.5));
         f.fillStyle = cell[level ?? 'x']!;
         f.fillRect(Math.floor(x0), Math.floor(y0), Math.ceil(x1 - x0) + 1, Math.ceil(y1 - y0) + 1);
       });
@@ -117,32 +142,52 @@ export function JourneyChart({ plan, journeyIndex, offset, onOffset, units, paus
     ctx.drawImage(field2d, 0, 0);
     ctx.restore();
 
-    // Grid: day boundaries and 6-hour ticks
-    ctx.font = '10px "Geist Mono Variable", ui-monospace, monospace';
+    // Grid: a line at each labelled hour (heavier at midnight), labels thinned so they never collide.
     ctx.textBaseline = 'top';
-    ctx.textAlign = 'center';
-    for (let h = 1; h < hours; h++) {
-      const ms = plan.anchorMs + h * HOUR;
-      const hr = new Date(ms).getHours();
-      if (hr % 6 !== 0) continue;
-      const x = xOf(h);
+    ctx.textAlign = 'left';
+    const labels = hourAxis({
+      anchorMs: plan.anchorMs,
+      t0,
+      t1,
+      axisW: plotW,
+      dayName: (ms) => dayLabel(ms, plan.createdMs),
+      hourName: hourLabel,
+      xOf: (t) => xOf(t) - PAD.l,
+      // Zoomed in past the start: name the day at the left edge, since no midnight may fall inside.
+      startLabel: t0 > 0.5 ? dayLabel(plan.anchorMs + t0 * HOUR, plan.createdMs) : undefined,
+      charPx: 7.4,
+    });
+    for (const l of labels) {
+      const x = l.x + PAD.l;
+      const day = l.priority >= 2;
       ctx.strokeStyle = line;
-      ctx.lineWidth = hr === 0 ? 1 : 0.5;
+      ctx.lineWidth = day ? 1 : 0.5;
       ctx.beginPath();
       ctx.moveTo(x, PAD.t);
       ctx.lineTo(x, PAD.t + plotH);
       ctx.stroke();
-      ctx.fillStyle = hr === 0 ? ink : ink3;
-      ctx.fillText(hr === 0 ? dayLabel(ms, plan.createdMs) : hourLabel(ms), x, PAD.t + plotH + 8);
+      ctx.font = day ? SANS_BOLD : MONO;
+      const w = ctx.measureText(l.text).width;
+      // Centred on its line, but never past either end of the plot.
+      const lx = Math.min(Math.max(PAD.l, x - w / 2), PAD.l + plotW - w);
+      ctx.fillStyle = day ? ink : ink3;
+      ctx.fillText(l.text, lx, PAD.t + plotH + 9);
     }
 
     // Distance axis
+    ctx.font = MONO;
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = ink3;
-    for (const f of [0, 0.25, 0.5, 0.75, 1]) {
-      ctx.fillText(distance(total * f, units, 0), PAD.l - 8, yOf(total * f));
+    for (const k of [0, 0.25, 0.5, 0.75, 1]) {
+      ctx.fillText(distance(total * k, units, 0), PAD.l - 8, yOf(total * k));
     }
+
+    // Everything drawn on the plot stays inside it when the hours are zoomed.
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(PAD.l, PAD.t - 4, plotW, plotH + 8);
+    ctx.clip();
 
     // Now
     const nowX = xOf((plan.createdMs - plan.anchorMs) / HOUR);
@@ -187,15 +232,14 @@ export function JourneyChart({ plan, journeyIndex, offset, onOffset, units, paus
         ctx.stroke();
         ctx.setLineDash([]);
         ctx.fillStyle = colors[3];
-        ctx.font = '600 10px ui-monospace, monospace';
+        ctx.font = `600 ${MONO}`;
         ctx.textAlign = tx > size.w - 90 ? 'right' : 'left';
         ctx.fillText(`by ${clock(plan.deadlineMs, plan.createdMs)}`, tx + (ctx.textAlign === 'right' ? -4 : 4), PAD.t + 10);
       }
     }
 
     // Checkpoint dots coloured by what you meet
-    const e = pause ? evaluate(plan, journeyIndex, offset, pause) : plan.evaluations[journeyIndex]![offset]!;
-    e.readings.forEach((r) => {
+    shown.readings.forEach((r) => {
       ctx.beginPath();
       ctx.arc(xOf((r.etaMs - plan.anchorMs) / HOUR), yOf(r.checkpoint.km), 3, 0, Math.PI * 2);
       ctx.fillStyle = colors[r.assessment?.level ?? 'x'];
@@ -204,14 +248,15 @@ export function JourneyChart({ plan, journeyIndex, offset, onOffset, units, paus
       ctx.strokeStyle = ink;
       ctx.stroke();
     });
+    ctx.restore();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- trajectory/xOf/yOf derive from these
-  }, [size, field, rowEdges, offset, journeyIndex, plan, scheme, units, hours, total, pause]);
+  }, [size, field, rowEdges, offset, journeyIndex, plan, scheme, units, hours, total, pause, shown, t0, t1]);
 
   const pick = (ev: PointerEvent<HTMLCanvasElement>) => {
     const rect = ev.currentTarget.getBoundingClientRect();
     const x = ev.clientX - rect.left;
     const y = ev.clientY - rect.top;
-    const t = ((x - PAD.l) / plotW) * hours;
+    const t = t0 + ((x - PAD.l) / plotW) * (t1 - t0);
     const km = Math.min(total, Math.max(0, ((y - PAD.t) / plotH) * total));
     return { x, y, t, km };
   };
@@ -230,10 +275,22 @@ export function JourneyChart({ plan, journeyIndex, offset, onOffset, units, paus
     onOffset(Math.max(0, Math.min(plan.maxOffset, Math.round(dep))));
   };
 
-  const onMove = (ev: PointerEvent<HTMLCanvasElement>) => {
-    const p = pick(ev);
-    if (dragging.current) moveTo(p.t, p.km);
-    if (p.t < 0 || p.t > hours) return setHover(null);
+  /** Where the selected line is at hour `t`, while the pointer is over the trip's hours. */
+  const reportKm = (t: number | null) => {
+    if (!onHoverKm) return;
+    const ms = t === null ? null : plan.anchorMs + t * HOUR;
+    if (ms === null || ms < shown.departMs - HOUR / 2 || ms > shown.arriveMs + HOUR / 2) onHoverKm(null);
+    else onHoverKm(Math.round(kmAtTime(shown, ms) * 10) / 10);
+  };
+
+  const clearTip = () => {
+    setHover(null);
+    reportKm(null);
+  };
+
+  const showTip = (p: ReturnType<typeof pick>) => {
+    if (p.t < t0 || p.t > t1) return clearTip();
+    reportKm(p.t);
     const row = rowEdges.findIndex(([k0, k1]) => p.km >= k0 && p.km <= k1);
     const level = field[row]?.[Math.round(p.t)];
     setHover({
@@ -245,28 +302,79 @@ export function JourneyChart({ plan, journeyIndex, offset, onOffset, units, paus
     });
   };
 
+  const startScrub = (ev: PointerEvent<HTMLCanvasElement>) => {
+    setHeld({ t0, t1 });
+    ev.currentTarget.setPointerCapture(ev.pointerId);
+    const p = pick(ev);
+    moveTo(p.t, p.km);
+  };
+
+  const endGesture = () => {
+    gesture.current = null;
+    setHeld(null);
+  };
+
+  const onDown = (ev: PointerEvent<HTMLCanvasElement>) => {
+    // Mouse and pen scrub at once. A touch waits to see which way it goes.
+    gesture.current = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, mode: ev.pointerType === 'touch' ? 'pending' : 'scrub' };
+    if (ev.pointerType !== 'touch') startScrub(ev);
+  };
+
+  const onMove = (ev: PointerEvent<HTMLCanvasElement>) => {
+    const g = gesture.current;
+    if (g && g.id === ev.pointerId && g.mode === 'pending') {
+      const dx = Math.abs(ev.clientX - g.x);
+      const dy = Math.abs(ev.clientY - g.y);
+      if (Math.max(dx, dy) < LOCK_PX) return;
+      // Sideways is a scrub. Up or down belongs to the page (touch-action: pan-y), so stay out of it.
+      g.mode = dx > dy ? 'scrub' : 'scroll';
+      if (g.mode === 'scrub') {
+        ev.stopPropagation();
+        startScrub(ev);
+      }
+      return;
+    }
+    if (g?.mode === 'scroll') return;
+    const p = pick(ev);
+    if (g?.mode === 'scrub') {
+      ev.stopPropagation();
+      moveTo(p.t, p.km);
+    }
+    showTip(p);
+  };
+
+  const onUp = (ev: PointerEvent<HTMLCanvasElement>) => {
+    const g = gesture.current;
+    // A tap (a touch that never moved) sets the departure through that point.
+    if (g && g.mode === 'pending' && g.id === ev.pointerId) {
+      const p = pick(ev);
+      moveTo(p.t, p.km);
+    }
+    endGesture();
+    if (ev.pointerType === 'touch') clearTip();
+  };
+
   return (
     <div ref={wrap} className="relative h-full w-full select-none">
       <canvas
         ref={canvas}
         style={{ width: size.w, height: size.h }}
-        className="block cursor-crosshair touch-none"
+        className="block cursor-crosshair touch-pan-y"
         aria-label="Time-distance chart of forecast risk along the route. Use the departure window control to change departure."
         role="img"
-        onPointerDown={(ev) => {
-          dragging.current = true;
-          ev.currentTarget.setPointerCapture(ev.pointerId);
-          const p = pick(ev);
-          moveTo(p.t, p.km);
-        }}
+        onPointerDown={onDown}
         onPointerMove={onMove}
-        onPointerUp={() => (dragging.current = false)}
-        onPointerLeave={() => setHover(null)}
+        onPointerUp={onUp}
+        onPointerCancel={() => {
+          endGesture();
+          clearTip();
+        }}
+        onPointerLeave={clearTip}
       />
       {hover && (
         <div
-          className="pointer-events-none absolute z-10 whitespace-nowrap rounded-md border border-line bg-raised px-2 py-1 font-mono text-[11px] tnum text-ink shadow-lg"
-          style={{ left: Math.min(hover.x + 12, size.w - 200), top: Math.max(0, hover.y - 30) }}
+          className="pointer-events-none absolute z-10 whitespace-nowrap rounded-md border border-line bg-raised px-2 py-1 font-mono text-[12px] tnum text-ink shadow-lg"
+          style={{ left: Math.max(0, Math.min(hover.x + 12, size.w - 230)), top: Math.max(0, hover.y - 32) }}
         >
           {hover.text}
         </div>

@@ -62,6 +62,10 @@ export interface PlanPanelsProps {
   /** The suggested break shown on the map and timeline, if any, and the switch for it. */
   shownBreak: PauseAdvice | null;
   onShowBreak: (advice: PauseAdvice | null) => void;
+  playheadKm: number | null;          // preview or hover position, km along the selected route
+  onReadingKm: (km: number | null) => void; // strip reading-line km while in view
+  onPreview: () => void;              // start/toggle Preview the drive
+  previewing: boolean;
 }
 
 const SECTIONS = [
