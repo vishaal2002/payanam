@@ -4,6 +4,7 @@ import type { HourConditions, PointForecast } from '../weather/types';
 import { buildJourney } from './journey';
 import { MODES } from './modes';
 import { pauseAdvice } from './pause';
+import type { PlaceOnRoute } from './story';
 import type { TimedStop } from './supply';
 import { assignForecastPoints, buildPlan } from './window';
 
@@ -70,6 +71,50 @@ describe('waiting it out on the way', () => {
     const a = pauseAdvice(stormy, 0, 0, [early])!;
     expect(a.paused.worst).toBe(0);
     if (a.stop) expect(a.stop.name).toBe('Too Early');
+  });
+
+  describe('somewhere worth it', () => {
+    const place = (title: string, km: number, offKm: number, kind: PlaceOnRoute['kind'] = 'heritage'): PlaceOnRoute => ({
+      pageId: Math.round(km * 10),
+      title,
+      description: '',
+      lat: 0.01,
+      lng: km / KM_PER_DEG,
+      thumbnail: null,
+      kind,
+      km,
+      offKm,
+    });
+
+    it('is unchanged when no places are passed', () => {
+      expect(pauseAdvice(stormy, 0, 0, [], [])).toEqual(pauseAdvice(stormy, 0, 0));
+      expect(pauseAdvice(stormy, 0, 0)!.place).toBeUndefined();
+    });
+
+    it('takes the break at a place near the road over a stop, and it still clears the weather', () => {
+      const ideal = pauseAdvice(stormy, 0, 0)!;
+      const dhaba: TimedStop = { id: 1, kind: 'food', name: 'Highway Dhaba', lat: 0, lng: 0, hours: null, km: ideal.at.km - 1, etaMs: ideal.startMs, open: true };
+      const a = pauseAdvice(stormy, 0, 0, [dhaba], [place('Karla Caves', ideal.at.km - 4, 1.2)])!;
+      expect(a.place?.title).toBe('Karla Caves');
+      expect(a.stop).toBeNull();
+      expect(a.paused.worst).toBe(0);
+      expect(a.endMs - a.startMs).toBeGreaterThanOrEqual(ideal.endMs - ideal.startMs);
+      expect(a.paused.arriveMs).toBeLessThan(a.waitAtHome!.arriveMs);
+    });
+
+    it('prefers a sight to a town at the same spot', () => {
+      const ideal = pauseAdvice(stormy, 0, 0)!;
+      const a = pauseAdvice(stormy, 0, 0, [], [place('Lonavala', ideal.at.km - 2, 0.5, 'town'), place('Bhaja Caves', ideal.at.km - 2, 0.9)])!;
+      expect(a.place?.title).toBe('Bhaja Caves');
+    });
+
+    it('ignores places far off the road or far back from the break, and falls back to a stop', () => {
+      const ideal = pauseAdvice(stormy, 0, 0)!;
+      const dhaba: TimedStop = { id: 1, kind: 'food', name: 'Highway Dhaba', lat: 0, lng: 0, hours: null, km: ideal.at.km - 1, etaMs: ideal.startMs, open: true };
+      const a = pauseAdvice(stormy, 0, 0, [dhaba], [place('Hill Fort', ideal.at.km - 2, 6), place('Old Temple', ideal.at.km - 60, 0.4)])!;
+      expect(a.place).toBeUndefined();
+      expect(a.stop?.name).toBe('Highway Dhaba');
+    });
   });
 
   it('offers nothing when the road is calm', () => {

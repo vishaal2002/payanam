@@ -41,7 +41,7 @@ export function worstStretch(e: Evaluation): { factor: string; first: Reading; k
   return { factor, first: at[0]!, km: at.reduce((s, r) => s + r.checkpoint.spanKm, 0) };
 }
 
-const levelWord = (l: RiskLevel) => RISK_LEVELS[l].toLowerCase();
+export const levelWord = (l: RiskLevel) => RISK_LEVELS[l].toLowerCase();
 
 /**
  * When the pick didn't wait for a calmer departure because the wait would outlast the trip, say so,
@@ -57,7 +57,7 @@ function calmerLater(plan: Plan, rec: Evaluation): string {
 }
 
 /** "18 km in", or "from the start" when it begins at the door. */
-const into = (km: number, units: UnitSystem, lead = '') => (km < 1 ? 'from the start' : `${lead}${distance(km, units)} in`);
+export const into = (km: number, units: UnitSystem, lead = '') => (km < 1 ? 'from the start' : `${lead}${distance(km, units)} in`);
 
 export function verdictFor(plan: Plan, units: UnitSystem): Verdict {
   const { journeyIndex, offset } = plan.recommended;
