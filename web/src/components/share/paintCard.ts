@@ -5,6 +5,7 @@
  */
 import type { RiskLevel } from '../../domain/modes';
 import type { CardModel } from '../../lib/journeyCard';
+import { kolamGeometry } from '../../lib/kolam';
 import { mixHex } from '../../lib/riskStyle';
 
 export const CARD_W = 1080;
@@ -214,7 +215,9 @@ function ribbon(ctx: CanvasRenderingContext2D, m: CardModel, x: number, y: numbe
 /** The map is drawn this tall, full-bleed from the top; the title sits over its upper part. */
 export const MAP_H = 800;
 /** Keep the road clear of the title above and the fade below. */
-export const MAP_PADDING = { top: 430, bottom: 110, left: 110, right: 110 };
+export const MAP_PADDING = { top: 470, bottom: 110, left: 110, right: 110 };
+/** The sky closes over the map's top this far down, so the title, seal and legend read. */
+const TOP_FADE = 500;
 
 const ATTRIBUTION = 'Weather Open-Meteo (CC BY 4.0) · OpenFreeMap © OpenMapTiles · Data © OpenStreetMap contributors';
 
@@ -227,12 +230,12 @@ function paintSky(ctx: CanvasRenderingContext2D, m: CardModel, p: Palette, map: 
   if (map) {
     ctx.drawImage(map.image, 0, 0, CARD_W, MAP_H);
     // The sky closes over the map's top, so the title reads, and again at its foot.
-    const top = ctx.createLinearGradient(0, 0, 0, 470);
+    const top = ctx.createLinearGradient(0, 0, 0, TOP_FADE);
     top.addColorStop(0, hexA(p.sky[0], 0.97));
-    top.addColorStop(0.6, hexA(p.sky[0], 0.78));
+    top.addColorStop(0.84, hexA(p.sky[0], 0.9));
     top.addColorStop(1, hexA(p.sky[0], 0));
     ctx.fillStyle = top;
-    ctx.fillRect(0, 0, CARD_W, 470);
+    ctx.fillRect(0, 0, CARD_W, TOP_FADE);
     const footColor = mixHex(p.sky[1], p.sky[0], MAP_H / CARD_H);
     const foot = ctx.createLinearGradient(0, MAP_H - 200, 0, MAP_H);
     foot.addColorStop(0, hexA(footColor, 0));
@@ -254,9 +257,67 @@ function paintSky(ctx: CanvasRenderingContext2D, m: CardModel, p: Palette, map: 
   }
 }
 
+/** The seal's size and where it sits: top right, beside the names. */
+const SEAL = { size: 220, y: 150 };
+
+/**
+ * The road's kolam as a seal: pulli and one unbroken line on a panel, the same geometry the app
+ * draws (`kolamGeometry`), in the card's own palette. Neel, warmed toward milestone yellow by the
+ * share of the road driven after dark; never a risk colour.
+ */
+function paintKolam(ctx: CanvasRenderingContext2D, k: NonNullable<CardModel['kolam']>, x: number, y: number, size: number, p: Palette) {
+  const g = kolamGeometry(k.traits, k.seed);
+  roundRect(ctx, x, y, size, size, 30);
+  ctx.fillStyle = hexA(p.panel, 0.94);
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = p.line;
+  ctx.stroke();
+  const ink = g.warmth !== null && g.warmth >= 0.05 ? mixHex(MILESTONE, p.brand, Math.min(1, g.warmth) * 0.7) : p.brand;
+  const accent: Record<string, string> = { ghat: MILESTONE, river: p.brand, border: p.ink2, gap: p.ink3 };
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(size / 100, size / 100);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = p.line;
+  ctx.lineWidth = 0.9;
+  ctx.stroke(new Path2D(g.frame));
+  ctx.fillStyle = p.ink2;
+  for (const d of g.dots) {
+    ctx.beginPath();
+    ctx.arc(d.x, d.y, 1.15, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 1.5;
+  ctx.stroke(new Path2D(g.path));
+  for (const a of g.accents) {
+    ctx.beginPath();
+    ctx.arc(a.x, a.y, a.kind === 'river' ? 1.7 : 1.9, 0, Math.PI * 2);
+    ctx.fillStyle = accent[a.kind] ?? p.ink3;
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/** Words broken at the legend's interpuncts into at most `max` lines that fit `width`. */
+function legendLines(ctx: CanvasRenderingContext2D, legend: string, width: number, max: number): string[] {
+  const lines: string[] = [];
+  for (const part of legend.split(' · ')) {
+    const last = lines.at(-1);
+    if (last !== undefined && ctx.measureText(`${last} · ${part}`).width <= width) lines[lines.length - 1] = `${last} · ${part}`;
+    else lines.push(part);
+  }
+  if (lines.length <= max) return lines;
+  // Too many traits for the room: the first ones stay, and the rest are cut at a whole trait.
+  return lines.slice(0, max);
+}
+
 function paintHeader(ctx: CanvasRenderingContext2D, m: CardModel, p: Palette) {
   const right = CARD_W - M;
-  const width = CARD_W - M * 2;
+  // With a kolam, the names share the top with its seal.
+  const width = CARD_W - M * 2 - (m.kolam ? SEAL.size + 32 : 0);
   mark(ctx, M, 66, 52, p);
   setFont(ctx, 650, 38, FONT.display, true);
   ctx.fillStyle = p.ink;
@@ -285,11 +346,29 @@ function paintHeader(ctx: CanvasRenderingContext2D, m: CardModel, p: Palette) {
   setFont(ctx, 700, to.size, FONT.display, true);
   ctx.fillStyle = p.ink;
   ctx.fillText(to.text, M + 46, 330);
+  let line = 374;
   if (m.via.length) {
     const via = fitText(ctx, `via ${m.via.join(', ')}`, { weight: 500, family: FONT.sans, max: 26, min: 20, width });
     setFont(ctx, 500, via.size, FONT.sans);
     ctx.fillStyle = p.ink2;
-    ctx.fillText(via.text, M, 374);
+    ctx.fillText(via.text, M, line);
+    line += 38;
+  }
+  if (m.kolam) {
+    paintKolam(ctx, m.kolam, right - SEAL.size, SEAL.y, SEAL.size, p);
+    // The legend runs under the names, the full width of the card (the seal ends above it).
+    // A halo in the sky's colour keeps it clear of the map labels fading in under it.
+    setFont(ctx, 450, 23, FONT.mono);
+    const lines = legendLines(ctx, m.kolam.legend, CARD_W - M * 2, m.via.length ? 1 : 2);
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = hexA(p.sky[0], 0.9);
+    ctx.fillStyle = p.ink2;
+    lines.forEach((l, i) => {
+      const y = Math.max(line, SEAL.y + SEAL.size + 36) + i * 32;
+      ctx.strokeText(l, M, y);
+      ctx.fillText(l, M, y);
+    });
   }
 }
 

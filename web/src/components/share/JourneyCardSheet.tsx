@@ -42,7 +42,10 @@ type Made = { url: string; file: File };
 /**
  * The journey card, made and shown. It prints like a fare ticket from the meter, top to bottom, with
  * the punched-ticket sound. Share sends the picture with the link where the browser can share
- * files; otherwise save the picture and copy the link.
+ * files; otherwise save the picture and copy the link. The link is always the public site's.
+ *
+ * It's a modal: the opener makes the rest of the page inert and takes focus back on close; Escape
+ * closes it here, before anything else on the page hears the key.
  */
 export default function JourneyCardSheet({ model, onClose }: Readonly<{ model: CardModel; onClose: () => void }>) {
   const reduce = useReducedMotion();
@@ -94,16 +97,18 @@ export default function JourneyCardSheet({ model, onClose }: Readonly<{ model: C
   useEffect(() => {
     close.current?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      onClose();
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, [onClose]);
 
   const share = async () => {
     if (!made) return;
     try {
-      await navigator.share({ files: [made.file], title: 'Payanam', text: shareText, url: window.location.href });
+      await navigator.share({ files: [made.file], title: 'Payanam', text: shareText, url: model.url });
     } catch {
       /* dismissed */
     }
@@ -111,7 +116,7 @@ export default function JourneyCardSheet({ model, onClose }: Readonly<{ model: C
 
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(window.location.href);
+      await navigator.clipboard.writeText(model.url);
       sfx.done();
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
@@ -126,6 +131,7 @@ export default function JourneyCardSheet({ model, onClose }: Readonly<{ model: C
       role="dialog"
       aria-modal="true"
       aria-label="Journey card"
+      data-journey-card
       className="fixed inset-0 z-[1300] grid place-items-center bg-[rgb(var(--scrim)/0.72)] p-4 backdrop-blur-sm"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
@@ -138,6 +144,21 @@ export default function JourneyCardSheet({ model, onClose }: Readonly<{ model: C
         animate={{ y: 0, scale: 1 }}
         transition={SPRING.travel}
         onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          // Tab wraps around inside the sheet (the page behind is inert, but the browser's own
+          // controls would otherwise be next).
+          if (e.key !== 'Tab') return;
+          const items = [...e.currentTarget.querySelectorAll<HTMLElement>('button:not([disabled]), a[href]')];
+          const first = items[0];
+          const last = items.at(-1);
+          if (e.shiftKey && document.activeElement === first) {
+            e.preventDefault();
+            last?.focus();
+          } else if (!e.shiftKey && document.activeElement === last) {
+            e.preventDefault();
+            first?.focus();
+          }
+        }}
       >
         <div className="flex items-center justify-between px-1">
           <p className="title text-[17px] text-ink">Journey card</p>
@@ -158,9 +179,11 @@ export default function JourneyCardSheet({ model, onClose }: Readonly<{ model: C
               transition={{ duration: 0.9, ease: EASE.glide }}
             />
           ) : (
-            <div className="shimmer absolute inset-0" aria-label={failed ? undefined : 'Making the card'} />
+            <div className="shimmer absolute inset-0" />
           )}
-          {failed && <p className="absolute inset-x-4 top-1/2 -translate-y-1/2 text-center text-[13px] text-ink-2">The card couldn’t be drawn in this browser.</p>}
+          <p role="status" className={failed ? 'absolute inset-x-4 top-1/2 -translate-y-1/2 text-center text-[13px] text-ink-2' : 'sr-only'}>
+            {failed ? 'The card couldn’t be drawn in this browser.' : made ? 'The card is ready.' : 'Making the card.'}
+          </p>
         </div>
 
         <div className="flex flex-wrap gap-2">

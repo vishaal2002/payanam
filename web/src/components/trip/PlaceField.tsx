@@ -1,6 +1,6 @@
 import { CrosshairSimpleIcon, MapPinIcon, MapPinSimpleIcon, SpinnerGapIcon, XIcon } from '@phosphor-icons/react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { formatPlace, type Place } from '../../api/places';
 import { usePlaceSearch } from '../../hooks/usePlaceSearch';
 import { sfx } from '../../sound';
@@ -22,7 +22,15 @@ interface PlaceFieldProps {
   marker?: ReactNode;
   /** Right padding of a stacked row (room for a control floating over it). */
   inset?: string;
+  /** Focus the input when it mounts (a stop that was just added). */
+  autoFocus?: boolean;
+  /** Shows a remove button in the row (a stop on the way), in place of clearing. */
+  onRemove?: () => void;
 }
+
+/** The list is at most this tall, and opens upward when the keyboard leaves less room below. */
+const LIST_MAX = 320;
+const LIST_MIN = 132;
 
 /**
  * The part of a suggestion that matches what was typed, set in ink, with a milestone-yellow stroke
@@ -52,8 +60,8 @@ function Highlight({ text, query, delay, still }: Readonly<{ text: string; query
 function Searching({ query }: Readonly<{ query: string }>) {
   const reduce = useReducedMotion();
   return (
-    <li className="px-2.5 pb-1 pt-2" aria-label="Searching">
-      <span className="relative block h-9 overflow-hidden">
+    <div className="px-2.5 pb-1 pt-2">
+      <span className="relative block h-9 overflow-hidden" aria-hidden>
         <span className="absolute inset-x-0 bottom-1 border-b-2 border-dotted border-line" />
         {/* As wide as the list, so a percentage of it is a percentage of the road. */}
         <motion.span
@@ -65,16 +73,55 @@ function Searching({ query }: Readonly<{ query: string }>) {
           <MiniAuto width={42} moving={!reduce} className="align-bottom" />
         </motion.span>
       </span>
-      <span className="mt-1 block truncate font-mono text-[11px] text-ink-3">Looking for places called “{query.trim()}”</span>
-    </li>
+      <span className="mt-1 block truncate font-mono text-[13px] text-ink-3">Looking for places called “{query.trim()}”</span>
+    </div>
   );
 }
 
-export function PlaceField({ label, placeholder, value, onChange, near, canLocate, error, stacked, marker, inset = 'pr-14' }: Readonly<PlaceFieldProps>) {
+/**
+ * Where the list fits: below the field, or above it when the on-screen keyboard (which shrinks the
+ * visual viewport, not the layout one) leaves too little room below. Measured while it's open.
+ */
+function useListRoom(open: boolean, anchor: RefObject<HTMLElement | null>) {
+  const [room, setRoom] = useState({ up: false, max: LIST_MAX });
+  useLayoutEffect(() => {
+    if (!open) return;
+    const vv = window.visualViewport;
+    const measure = () => {
+      const el = anchor.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const top = vv ? vv.offsetTop : 0;
+      const bottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
+      const below = bottom - r.bottom - 12;
+      const above = r.top - top - 12;
+      const up = below < LIST_MIN + 60 && above > below;
+      const max = Math.max(LIST_MIN, Math.min(LIST_MAX, up ? above : below));
+      setRoom((prev) => (prev.up === up && prev.max === max ? prev : { up, max }));
+    };
+    measure();
+    vv?.addEventListener('resize', measure);
+    vv?.addEventListener('scroll', measure);
+    window.addEventListener('scroll', measure, true);
+    window.addEventListener('resize', measure);
+    return () => {
+      vv?.removeEventListener('resize', measure);
+      vv?.removeEventListener('scroll', measure);
+      window.removeEventListener('scroll', measure, true);
+      window.removeEventListener('resize', measure);
+    };
+  }, [open, anchor]);
+  return room;
+}
+
+export function PlaceField({ label, placeholder, value, onChange, near, canLocate, error, stacked, marker, inset = 'pr-14', autoFocus, onRemove }: Readonly<PlaceFieldProps>) {
   const id = useId();
   const reduce = useReducedMotion();
   const listId = `${id}-list`;
+  const msgId = `${id}-msg`;
+  const statusId = `${id}-status`;
   const inputRef = useRef<HTMLInputElement>(null);
+  const rowRef = useRef<HTMLDivElement>(null);
   const [text, setText] = useState('');
   const [editing, setEditing] = useState(false);
   const [active, setActive] = useState(0);
@@ -83,7 +130,20 @@ export function PlaceField({ label, placeholder, value, onChange, near, canLocat
 
   const shown = editing ? text : value ? formatPlace(value) : '';
   const { results, status } = usePlaceSearch(text, editing, near);
-  const open = editing && text.trim().length >= 2;
+  const query = text.trim();
+  const open = editing && query.length >= 2;
+  // The list holds only places. Searching and "no match" sit in the same popover, outside the
+  // listbox; an unavailable search is a row in the flow, so it never covers the controls below.
+  const failed = open && status === 'error';
+  const popover = open && !failed && (results.length > 0 || status === 'loading' || status === 'done');
+  const expanded = popover && results.length > 0;
+  const room = useListRoom(popover, rowRef);
+
+  // A stop that was just added takes focus: the person asked for it, and is about to type.
+  const focusOnMount = useRef(autoFocus);
+  useEffect(() => {
+    if (focusOnMount.current) inputRef.current?.focus();
+  }, []);
 
   const choose = (p: Place) => {
     sfx.select();
@@ -94,7 +154,14 @@ export function PlaceField({ label, placeholder, value, onChange, near, canLocat
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (!open) return;
+    if (e.key === 'Escape' && editing) {
+      // Close the list first; the field keeps focus.
+      e.stopPropagation();
+      setEditing(false);
+      setText('');
+      return;
+    }
+    if (!expanded) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       setActive((a) => Math.min(a + 1, results.length - 1));
@@ -104,14 +171,14 @@ export function PlaceField({ label, placeholder, value, onChange, near, canLocat
     } else if (e.key === 'Enter' && results[active]) {
       e.preventDefault();
       choose(results[active]);
-    } else if (e.key === 'Escape') {
-      setEditing(false);
-      setText('');
     }
   };
 
   const locate = () => {
-    if (!('geolocation' in navigator)) return;
+    if (!('geolocation' in navigator)) {
+      setLocateError('Location is unavailable. Search for a place instead.');
+      return;
+    }
     setLocating(true);
     setLocateError(null);
     navigator.geolocation.getCurrentPosition(
@@ -133,7 +200,18 @@ export function PlaceField({ label, placeholder, value, onChange, near, canLocat
     );
   };
 
-  const message = error ?? locateError;
+  // Once you start typing, the field is being fixed: the "choose a place" message steps aside.
+  const message = editing && query ? null : (error ?? locateError);
+
+  // What a screen reader hears as the search settles (the list itself is announced by focus).
+  let announce = '';
+  if (open && status === 'done') {
+    announce = results.length
+      ? `${results.length} ${results.length === 1 ? 'place' : 'places'} found. Use the arrow keys to choose.`
+      : `No places match ${query}.`;
+  }
+
+  const iconButton = 'press -my-1 grid size-11 shrink-0 place-items-center rounded-full text-ink-3';
 
   return (
     <div className="relative">
@@ -141,6 +219,7 @@ export function PlaceField({ label, placeholder, value, onChange, near, canLocat
         {label}
       </label>
       <div
+        ref={rowRef}
         className={
           stacked
             ? `flex items-center gap-3 rounded-[14px] pl-3.5 transition-shadow focus-within:shadow-[inset_0_0_0_2px_var(--focus)] ${inset}`
@@ -154,13 +233,15 @@ export function PlaceField({ label, placeholder, value, onChange, near, canLocat
           ref={inputRef}
           id={id}
           role="combobox"
-          aria-expanded={open}
-          aria-controls={listId}
+          aria-expanded={expanded}
+          aria-controls={expanded ? listId : undefined}
           aria-autocomplete="list"
-          aria-activedescendant={open && results[active] ? `${listId}-${active}` : undefined}
+          aria-activedescendant={expanded && results[active] ? `${listId}-${active}` : undefined}
           aria-invalid={Boolean(message)}
+          aria-describedby={[message ? msgId : '', failed ? statusId : ''].filter(Boolean).join(' ') || undefined}
           autoComplete="off"
           spellCheck={false}
+          enterKeyHint="search"
           placeholder={placeholder}
           value={shown}
           onChange={(e) => {
@@ -171,94 +252,116 @@ export function PlaceField({ label, placeholder, value, onChange, near, canLocat
           onFocus={(e) => e.currentTarget.select()}
           onBlur={() => setTimeout(() => setEditing(false), 120)}
           onKeyDown={onKeyDown}
-          className={`${stacked ? 'h-[54px] focus-visible:outline-none' : 'h-11'} min-w-0 flex-1 bg-transparent text-[15.5px] font-medium tracking-[-0.01em] text-ink outline-none placeholder:font-normal placeholder:text-ink-3`}
+          // 16 px at least: iOS zooms the page into any smaller input.
+          className={`${stacked ? 'h-[54px] focus-visible:outline-none' : 'h-11'} min-w-0 flex-1 bg-transparent text-[16px] font-medium tracking-[-0.01em] text-ink outline-none placeholder:font-normal placeholder:text-ink-3`}
         />
-        {status === 'loading' && open && <SpinnerGapIcon size={16} className="animate-spin text-ink-3" aria-hidden />}
-        {value && !editing && (
-          <button
-            type="button"
-            aria-label={`Clear ${label.toLowerCase()}`}
-            onClick={() => {
-              onChange(null);
-              inputRef.current?.focus();
-            }}
-            className="rounded-md p-1 text-ink-3 hover:text-ink"
-          >
-            <XIcon size={14} />
+        {status === 'loading' && open && <SpinnerGapIcon size={16} className="shrink-0 animate-spin text-ink-3" aria-hidden />}
+        {onRemove ? (
+          <button type="button" aria-label={`Remove ${label.toLowerCase()}`} onClick={onRemove} className={`${iconButton} hover:text-ink`}>
+            <XIcon size={15} weight="bold" aria-hidden />
           </button>
+        ) : (
+          value &&
+          !editing && (
+            <button
+              type="button"
+              aria-label={`Clear ${label.toLowerCase()}`}
+              onClick={() => {
+                onChange(null);
+                inputRef.current?.focus();
+              }}
+              className={`${iconButton} hover:text-ink`}
+            >
+              <XIcon size={15} aria-hidden />
+            </button>
+          )
         )}
-        {canLocate && !value && (
+        {canLocate && !value && !(editing && query) && (
           <button
             type="button"
             aria-label="Use my location"
             title="Use my location"
             onClick={locate}
             disabled={locating}
-            className="rounded-md p-1 text-ink-3 hover:text-brand disabled:opacity-50"
+            className={`${iconButton} hover:text-brand disabled:opacity-50`}
           >
-            {locating ? <SpinnerGapIcon size={16} className="animate-spin" /> : <CrosshairSimpleIcon size={16} />}
+            {locating ? <SpinnerGapIcon size={17} className="animate-spin" aria-hidden /> : <CrosshairSimpleIcon size={17} aria-hidden />}
           </button>
         )}
       </div>
-      {message && <p className={`text-xs text-risk-3 ${stacked ? 'px-3.5 pb-2 pl-9' : 'mt-1'}`}>{message}</p>}
 
-      {open && (
-        <motion.ul
-          id={listId}
-          role="listbox"
-          aria-label={`${label} suggestions`}
-          initial={reduce ? false : { opacity: 0, y: -6, scale: 0.98 }}
+      {message && (
+        <p id={msgId} role="alert" className={`text-[13px] text-risk-3 ${stacked ? 'pb-2.5 pl-[42px] pr-14' : 'mt-1'}`}>
+          {message}
+        </p>
+      )}
+      {failed && (
+        <p id={statusId} role="status" className={`text-[13px] text-ink-2 ${stacked ? 'pb-2.5 pl-[42px] pr-14' : 'mt-1'}`}>
+          Place search is unavailable right now. Try again in a moment.
+        </p>
+      )}
+      <span className="sr-only" role="status" aria-live="polite">
+        {announce}
+      </span>
+
+      {popover && (
+        <motion.div
+          initial={reduce ? false : { opacity: 0, y: room.up ? 6 : -6, scale: 0.98 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ type: 'spring', stiffness: 500, damping: 36 }}
-          className="absolute left-0 top-full z-30 mt-2 max-h-80 w-full min-w-[300px] origin-top overflow-auto rounded-[18px] bg-raised p-1.5 shadow-[inset_0_0_0_1px_var(--line),0_28px_60px_-24px_rgb(var(--shadow)/0.55)]"
+          style={{ maxHeight: room.max }}
+          className={`absolute left-0 z-30 w-full min-w-[min(300px,calc(100vw-32px))] overflow-auto overscroll-contain rounded-[18px] bg-raised p-1.5 shadow-[inset_0_0_0_1px_var(--line),0_28px_60px_-24px_rgb(var(--shadow)/0.55)] ${
+            room.up ? 'bottom-full mb-2 origin-bottom' : 'top-full mt-2 origin-top'
+          }`}
         >
-          <AnimatePresence initial={false}>
-            {results.map((p, i) => (
-              <motion.li
-                key={p.id}
-                id={`${listId}-${i}`}
-                role="option"
-                aria-selected={i === active}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  choose(p);
-                }}
-                onMouseEnter={() => setActive(i)}
-                layout={reduce ? false : 'position'}
-                initial={reduce ? false : { opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0, transition: { ...SPRING.settle, delay: reduce ? 0 : i * 0.04 } }}
-                exit={{ opacity: 0, transition: { duration: 0.12 } }}
-                className="relative flex cursor-pointer items-center gap-3 rounded-[12px] px-2.5 py-2"
-              >
-                {/* One highlight that glides from row to row, rather than rows lighting up in turn. */}
-                {i === active && (
-                  <motion.span layoutId={`${listId}-active`} className="absolute inset-0 rounded-[12px] bg-sunken" transition={reduce ? { duration: 0 } : SPRING.snap} aria-hidden />
-                )}
-                <span className={`relative grid size-8 shrink-0 place-items-center rounded-[10px] transition-colors duration-200 ${i === active ? 'bg-ink text-bg' : 'bg-sunken text-ink-2'}`}>
-                  <motion.span className="inline-flex" animate={i === active && !reduce ? { y: [0, -3, 0] } : { y: 0 }} transition={{ duration: 0.32, ease: 'easeOut' }}>
-                    <MapPinSimpleIcon size={15} weight={i === active ? 'fill' : 'regular'} />
-                  </motion.span>
-                </span>
-                <span className="relative min-w-0">
-                  <span className="block truncate text-sm text-ink-2">
-                    <Highlight text={p.name} query={text} delay={i * 0.04} still={Boolean(reduce)} />
-                  </span>
-                  {p.detail && <span className="block truncate text-xs text-ink-3">{p.detail}</span>}
-                </span>
-              </motion.li>
-            ))}
-          </AnimatePresence>
-          {status === 'done' && results.length === 0 && (
-            <li className="flex items-center gap-3 px-3 py-3 text-sm text-ink-3">
-              <MiniAuto width={40} className="shrink-0" />
-              <span>No places match “{text.trim()}”. Try a town or city name.</span>
-            </li>
+          {results.length > 0 && (
+            <ul id={listId} role="listbox" aria-label={`${label} suggestions`}>
+              <AnimatePresence initial={false}>
+                {results.map((p, i) => (
+                  <motion.li
+                    key={p.id}
+                    id={`${listId}-${i}`}
+                    role="option"
+                    aria-selected={i === active}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      choose(p);
+                    }}
+                    onMouseEnter={() => setActive(i)}
+                    layout={reduce ? false : 'position'}
+                    initial={reduce ? false : { opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0, transition: { ...SPRING.settle, delay: reduce ? 0 : i * 0.04 } }}
+                    exit={{ opacity: 0, transition: { duration: 0.12 } }}
+                    className="relative flex min-h-12 cursor-pointer items-center gap-3 rounded-[12px] px-2.5 py-2"
+                  >
+                    {/* One highlight that glides from row to row, rather than rows lighting up in turn. */}
+                    {i === active && (
+                      <motion.span layoutId={`${listId}-active`} className="absolute inset-0 rounded-[12px] bg-sunken" transition={reduce ? { duration: 0 } : SPRING.snap} aria-hidden />
+                    )}
+                    <span className={`relative grid size-8 shrink-0 place-items-center rounded-[10px] transition-colors duration-200 ${i === active ? 'bg-ink text-bg' : 'bg-sunken text-ink-2'}`}>
+                      <motion.span className="inline-flex" animate={i === active && !reduce ? { y: [0, -3, 0] } : { y: 0 }} transition={{ duration: 0.32, ease: 'easeOut' }}>
+                        <MapPinSimpleIcon size={15} weight={i === active ? 'fill' : 'regular'} aria-hidden />
+                      </motion.span>
+                    </span>
+                    <span className="relative min-w-0">
+                      <span className="block truncate text-[15px] text-ink-2">
+                        <Highlight text={p.name} query={text} delay={i * 0.04} still={Boolean(reduce)} />
+                      </span>
+                      {p.detail && <span className="block truncate text-[13px] text-ink-3">{p.detail}</span>}
+                    </span>
+                  </motion.li>
+                ))}
+              </AnimatePresence>
+            </ul>
           )}
-          {status === 'error' && (
-            <li className="px-3 py-3 text-sm text-risk-3">Place search is unavailable right now. Try again in a moment.</li>
+          {status === 'done' && results.length === 0 && (
+            <div className="flex items-center gap-3 px-3 py-3 text-[14px] text-ink-2">
+              <MiniAuto width={40} className="shrink-0" />
+              <span>No places match “{query}”. Try a town or city name.</span>
+            </div>
           )}
           {status === 'loading' && results.length === 0 && <Searching query={text} />}
-        </motion.ul>
+        </motion.div>
       )}
     </div>
   );

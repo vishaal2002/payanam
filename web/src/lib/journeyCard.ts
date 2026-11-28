@@ -4,8 +4,12 @@
  * you'll meet, and a few moments on the way (a river, a border, sunrise), each at its hour.
  *
  * This file only decides what goes on the card; `paintCard` draws it. The card is painted in the sky
- * of the departure: a night start gets the night card.
+ * of the departure: a night start gets the night card. Everything on it describes the departure on
+ * screen (`verdictAt`), so it can't print "Go" beside a moderate worst stretch it would meet.
  */
+import { config } from '../config/env';
+import { verdictAt } from '../domain/answer';
+import { traitsLegend, type RoadTraits } from '../domain/fingerprint';
 import { MODES, RISK_LEVELS, type ModeId, type RiskLevel } from '../domain/modes';
 import type { Journey } from '../domain/journey';
 import { lensLevel } from '../domain/lenses';
@@ -53,6 +57,10 @@ export interface CardModel {
   night: boolean;
   /** The link to the live plan, shown on the card. */
   link: string;
+  /** The live plan's address, on the public site, for sharing and copying. */
+  url: string;
+  /** The road's kolam, drawn large, with the plain-words legend it's drawn from. */
+  kolam: { traits: RoadTraits; seed: string; legend: string } | null;
 }
 
 const TONE_LABEL: Record<VerdictTone, string> = { go: 'Go', care: 'Go with care', wait: 'Worth the wait', hold: 'Hold off' };
@@ -110,14 +118,24 @@ export function fitRoute(j: Pick<Journey, 'path' | 'pathKm' | 'distanceKm'>): Ca
 export function cardModel(input: {
   plan: Plan;
   evaluation: Evaluation;
-  verdict: Verdict;
+  /**
+   * Ignored, kept so older callers still type-check: the card reads the verdict for the selected
+   * departure itself, so tone and worst stretch always agree.
+   */
+  verdict?: Verdict;
   trip: { from: { name: string }; to: { name: string }; via?: { name: string }[]; mode: ModeId };
   places: PlaceOnRoute[];
   borders: Border[];
   units: UnitSystem;
   link: string;
+  /** The live plan on the public site; the site's home when absent. */
+  url?: string;
+  /** The road's traits and its kolam seed (`tripKey`); no kolam is drawn without them. */
+  traits?: RoadTraits | null;
+  seed?: string;
 }): CardModel {
   const { plan, evaluation: e, trip, units } = input;
+  const verdict = verdictAt(plan, e, units);
   const j = plan.journeys[e.journeyIndex]!;
   const total = j.distanceKm || 1;
   const leave = clockParts(e.departMs, e.departMs);
@@ -157,8 +175,8 @@ export function cardModel(input: {
     arriveDay: arrive.day === 'Today' ? null : arrive.day,
     trip: duration(j.totalS),
     distance: distance(j.distanceKm, units),
-    tone: input.verdict.tone,
-    toneLabel: TONE_LABEL[input.verdict.tone],
+    tone: verdict.tone,
+    toneLabel: TONE_LABEL[verdict.tone],
     worst: e.worst,
     worstLabel: RISK_LEVELS[e.worst],
     ribbon,
@@ -166,5 +184,7 @@ export function cardModel(input: {
     stops,
     night: sunPosition(e.departMs, start[0], start[1]).altitudeDeg < -6,
     link: input.link,
+    url: input.url ?? config.appUrl,
+    kolam: input.traits ? { traits: input.traits, seed: input.seed ?? `${trip.from.name}|${trip.to.name}`, legend: traitsLegend(input.traits, units) } : null,
   };
 }

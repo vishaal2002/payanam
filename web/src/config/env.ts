@@ -10,6 +10,11 @@ const env = import.meta.env;
 
 export const config = {
   appName: 'Payanam',
+  /**
+   * The public home of the app, for links that leave the device (the journey card, shared plans).
+   * Never the address the page happens to be served from, which may be a dev server.
+   */
+  appUrl: base(env.VITE_APP_URL, 'https://getpayanam.vercel.app'),
   forecastBaseUrl: base(env.VITE_FORECAST_BASE_URL, 'https://api.open-meteo.com/v1'),
   forecastApiKey: env.VITE_FORECAST_API_KEY?.trim() || undefined,
   airQualityBaseUrl: base(env.VITE_AIR_QUALITY_BASE_URL, 'https://air-quality-api.open-meteo.com/v1'),

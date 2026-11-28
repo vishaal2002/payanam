@@ -12,7 +12,7 @@ export const EXAMPLES: { title: string; trip: TripRequest }[] = [
     },
   },
   {
-    title: 'Delhi smog, then NH48',
+    title: 'Smog, then NH48',
     trip: {
       mode: 'car',
       loadLbs: 0,
@@ -21,7 +21,7 @@ export const EXAMPLES: { title: string; trip: TripRequest }[] = [
     },
   },
   {
-    title: 'Freight down the Golden Quadrilateral',
+    title: 'Freight to the coast',
     trip: {
       mode: 'truck',
       loadLbs: 35_000,
@@ -30,7 +30,7 @@ export const EXAMPLES: { title: string; trip: TripRequest }[] = [
     },
   },
   {
-    title: 'Ride to the palace city',
+    title: 'To the palace city',
     trip: {
       mode: 'bike',
       loadLbs: 0,

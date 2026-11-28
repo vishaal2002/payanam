@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { HourConditions, PointForecast } from '../api/forecast';
 import type { RawRoute } from '../api/routing';
+import { roadTraits, traitsLegend } from '../domain/fingerprint';
 import { buildJourney } from '../domain/journey';
 import { MODES } from '../domain/modes';
 import type { PlaceOnRoute } from '../domain/story';
@@ -69,5 +70,40 @@ describe('journey card', () => {
     const m = cardModel({ plan, evaluation, verdict: verdictFor(plan, 'metric'), trip, places, borders: [], units: 'metric', link: '' });
     expect(m.stops.map((s) => s.label)).toEqual(['First', 'Second', 'Third', 'Fourth']);
     expect(m.tone).toBe('go');
+  });
+
+  it('speaks for the departure on screen, so the tone never contradicts the worst stretch', () => {
+    const plan = planWith(16);
+    // Leaving now meets the rain; the plan recommends waiting for it to pass.
+    const now = plan.evaluations[0]![0]!;
+    expect(plan.recommended.offset).toBeGreaterThan(0);
+    expect(verdictFor(plan, 'metric').tone).toBe('wait');
+    // Even handed the recommended verdict, the card reads the selected departure.
+    const m = cardModel({ plan, evaluation: now, verdict: verdictFor(plan, 'metric'), trip, places: [], borders: [], units: 'metric', link: '' });
+    expect(m.worstLabel).toBe('No-go');
+    expect(m.tone).toBe('hold');
+    expect(m.toneLabel).toBe('Hold off');
+    const best = plan.evaluations[plan.recommended.journeyIndex]![plan.recommended.offset]!;
+    expect(cardModel({ plan, evaluation: best, trip, places: [], borders: [], units: 'metric', link: '' }).tone).toBe('wait');
+  });
+
+  it('links to the public site, never the address the page was served from', () => {
+    const plan = planWith(0);
+    const evaluation = plan.evaluations[0]![0]!;
+    const m = cardModel({ plan, evaluation, trip, places: [], borders: [], units: 'metric', link: 'Plan yours at getpayanam.vercel.app' });
+    expect(m.url).toBe('https://getpayanam.vercel.app');
+    const linked = cardModel({ plan, evaluation, trip, places: [], borders: [], units: 'metric', link: '', url: 'https://getpayanam.vercel.app/?mode=car' });
+    expect(linked.url).toBe('https://getpayanam.vercel.app/?mode=car');
+    expect(`${m.url} ${m.link}`).not.toMatch(/localhost|127\.0\.0\.1/);
+  });
+
+  it('carries the road’s kolam and its legend when the traits are known', () => {
+    const plan = planWith(0);
+    const evaluation = plan.evaluations[0]![0]!;
+    const traits = roadTraits(plan.journeys[0]!, { rivers: 2, bestMonths: 'Nov to Feb' });
+    const m = cardModel({ plan, evaluation, trip, places: [], borders: [], units: 'metric', link: '', traits, seed: 'car|0,0|1,1' });
+    expect(m.kolam).toEqual({ traits, seed: 'car|0,0|1,1', legend: traitsLegend(traits, 'metric') });
+    expect(m.kolam!.legend).toBe('200 km · 2 rivers · best Nov to Feb');
+    expect(cardModel({ plan, evaluation, trip, places: [], borders: [], units: 'metric', link: '' }).kolam).toBeNull();
   });
 });
