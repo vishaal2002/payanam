@@ -3,7 +3,7 @@
 > பயணம் (payanam) is Tamil for *journey*.
 > **Maps tell you where. Payanam tells you when, and what the road will be like when you're on it.**
 
-This document is the working strategy for evolving the HaulGuard foundation into Payanam. It records
+This document is the working strategy for evolving the HaulGuard foundation into Payanam. The round-four design direction (the plan's four layers, the strip map, the kolam, sound as an invitation) is in [DESIGN.md](DESIGN.md) and takes precedence where the two differ. It records
 what exists, what we keep, where the product is going, which free data makes it possible, and the
 brand and motion system. It is opinionated on purpose; challenge it in review.
 

@@ -152,6 +152,26 @@ Measured (Chrome, production build, real OSRM routes):
 - **Checked on live trips (2026-11-20):** Visakhapatnam to Bhubaneswar showed GDACS cyclone AKVAN-26 crossing the road between km 103 and km 436. Manali to Leh's best months are July and August, and November is marked No-go because Shinku La is shut. Pune to Hyderabad crosses 8 rivers, all steady. Chrome reports no installability errors, and the service worker is active.
 - **Overpass is the weak link.** The main public server answered "at capacity" (502) on both days. Rivers back off and retry across servers for up to about 90 seconds, and they load after the plan, so the plan is never held up. On 2026-11-20 the private.coffee mirror answered; on 2026-11-19 it hung.
 
+## Built in round four (2026-11-28)
+
+The round's brief, and why each piece exists, is in [DESIGN.md](DESIGN.md). The engine was already strong, so most of the work was presentation, honesty and feel.
+
+| Feature | What it does | Data | Where it lives |
+|---|---|---|---|
+| **The answer follows your hour** | The verdict, board line and journey card describe the departure you've selected, not only the recommended one. A hold names its nearest way out. | Derived. | `domain/answer.ts`, `components/plan/Answer.tsx` |
+| **Honest edges** | When the road ends far from the place you asked for, Payanam says so ("No road reaches Colombo. The road ends 251 km short, near Rameswaram.") instead of giving a confident verdict. | One Photon reverse lookup, cached 30 days. | `domain/reach.ts`, `components/plan/useReach.ts` |
+| **Wait somewhere worth it** | A suggested break moves to a place from the story near the road (a fort, a dam, a waterfall) when it still clears the weather. The break's length still comes from the forecast; places carry "hours not listed". | Wikipedia places already fetched for the story. | `domain/pause.ts`, `components/trip/PauseCard.tsx` |
+| **The strip map** | One vertical diagram of the road replaces the Road, Story and Milestones tabs: clock, the sky at the hour you're there, the climb, the selected condition, and every event. Scrolling it moves the auto on the map. | Derived from the plan, story, stops and rivers. | `domain/strip.ts`, `components/plan/RoadStrip.tsx` |
+| **Preview the drive** | Plays the trip in about 20 seconds: the auto drives the route, the camera follows, the clock shows real arrival times and each event becomes a caption. With sound on, a procedural road ambience follows the forecast (rain, wind, night). | Derived; Web Audio synthesis, no recordings. | `hooks/usePreview.ts`, `lib/preview.ts`, `components/shell/PreviewHud.tsx`, `sound/ambience.ts` |
+| **Each road draws its kolam** | A sikku kolam generated from the road's traits (ghats, rivers, borders, support gaps, night share), with a plain-words legend. It marks the plan, the journey card and "Your roads" on home. | Derived. | `domain/fingerprint.ts`, `lib/kolam.ts`, `components/brand/Kolam.tsx` |
+| **The plan remembers** | Reopen a trip and see one line on what changed since you last looked. Nothing is pushed; it's stored on the device. | localStorage. | `domain/since.ts`, `lib/lastSeen.ts`, `lib/recentRoads.ts` |
+| **Honest photography** | The destination and story places get Wikimedia photos with the author and licence on every image. A photo taken near a place is captioned as such. | Wikipedia pageimages, Wikidata (P18, P948), Commons imageinfo: about 3 to 4 extra calls a plan, batched, standard thumbnail widths only. | `api/photos.ts`, `components/ui/Photo.tsx`, `public/sw.js` |
+| **A calmer map** | Stone roads with a faint national-highway edge, hillshade relief, only the stops that decide something, the same treatment by night, and wind particles off until you ask (which also saves 28 Open-Meteo calls per home view). | [Mapterhorn](https://mapterhorn.com/) terrain tiles (Copernicus GLO-30), AWS Terrain Tiles as fallback. | `map/payanamStyle.ts`, `components/map/*` |
+| **Phones and keys** | A snap bottom sheet with a time thumb pinned at every height, so scrubbing always recolours a visible route. Shortcuts: arrows, B, 1 to 3, Space, Esc, ?. | None. | `components/shell/MobileSheet.tsx`, `components/timeline/TimeThumb.tsx`, `hooks/useHotkeys.ts` |
+| **Sound as an invitation** | Off by default; only an explicit "on" plays anything. The splash plays once, silently, never on a shared link, with a "Turn the key" chip. iOS gets an ambient audio session so the silent switch is respected. | None. | `sound/engine.ts`, `components/brand/Splash.tsx`, `components/shell/Settings.tsx` |
+
+Checked on 2026-11-28: `tsc -b`, 318 tests and oxlint pass. axe-core reports no violations on home or a loaded plan (desktop and phone, light and dark), down from four serious rules before the round. Verified by screenshot at 1440, 1024, 820, 390 and 360 px in both themes, with no horizontal overflow.
+
 ## Zero-cost data: what Payanam relies on today, and the risks
 
 | Service (today) | Terms, as checked | Risk | Zero-cost way out |
