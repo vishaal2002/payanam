@@ -94,7 +94,7 @@ const ROW_GAP = 62;
 /** Where the reading line sits, as a share of whatever scrolls. */
 const READING_LINE = 0.35;
 
-const LENS_LABEL: Record<Lens, string> = { all: 'Everything', sky: 'Sky', air: 'Air', light: 'Light', heat: 'Heat', land: 'Land' };
+const LENS_LABEL: Record<Lens, string> = { all: 'All', sky: 'Sky', air: 'Air', light: 'Light', heat: 'Heat', land: 'Land' };
 
 const FACTOR_ICON: Partial<Record<Factor, Icon>> = {
   rain: CloudRainIcon,
@@ -166,23 +166,23 @@ function scrollParent(el: HTMLElement | null): HTMLElement | null {
 export function RoadStrip(p: Readonly<RoadStripProps>) {
   const uid = useId().replace(/:/g, '');
   const { plan, evaluation: e, units } = p;
-  const model = useMemo(
-    () =>
-      buildStrip({
-        plan,
-        evaluation: e,
-        journey: p.journey,
-        from: p.from,
-        to: p.to,
-        units,
-        places: p.places,
-        borders: p.borders,
-        supply: p.supply,
-        rivers: p.rivers,
-        pause: p.pause,
-      }),
-    [plan, e, p.journey, p.from, p.to, units, p.places, p.borders, p.supply, p.rivers, p.pause],
-  );
+  const model = useMemo(() => {
+    const m = buildStrip({
+      plan,
+      evaluation: e,
+      journey: p.journey,
+      from: p.from,
+      to: p.to,
+      units,
+      places: p.places,
+      borders: p.borders,
+      supply: p.supply,
+      rivers: p.rivers,
+      pause: p.pause,
+    });
+    // A change of road number in the last stretch ("Onto NH 60, 0 km to Pune") says nothing.
+    return { ...m, rows: m.rows.filter((r) => r.kind !== 'milestone' || m.totalKm - r.km >= 2) };
+  }, [plan, e, p.journey, p.from, p.to, units, p.places, p.borders, p.supply, p.rivers, p.pause]);
   const layout = useMemo(() => stripLayout(model, { pxPerKmMin: pxPerKm(model.totalKm), minRowGapPx: ROW_GAP, maxEmptyPx: 150 }), [model]);
   const rows = useMemo(() => new Map(model.rows.map((r) => [r.id, r])), [model]);
   const height = PAD_TOP + layout.height + PAD_BOTTOM;
@@ -227,7 +227,7 @@ export function RoadStrip(p: Readonly<RoadStripProps>) {
                 sfx.tap();
                 p.onLens(l.id);
               }}
-              className={`press relative inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full px-3.5 text-[13px] font-medium ${
+              className={`press relative inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium ${
                 on ? 'text-bg' : 'text-ink-2 shadow-[inset_0_0_0_1px_var(--line)] hover:text-ink'
               }`}
             >
@@ -510,7 +510,8 @@ function Playhead({ y }: Readonly<{ y: number }>) {
       <span className="absolute -translate-y-1/2" style={{ left: CLOCK_W + COLS_W + RAIL_X - 4 }}>
         <span className="block size-2 rounded-full bg-brand shadow-[0_0_0_2px_var(--panel)]" />
       </span>
-      <span className="absolute -translate-y-[92%]" style={{ left: CLOCK_W + COLS_W + RAIL_X + 6 }}>
+      {/* The auto rides the line over the columns, clear of the rows' words and photos. */}
+      <span className="absolute -translate-y-[92%]" style={{ left: CLOCK_W + COLS_W / 2 - 15 }}>
         <MiniAuto width={30} />
       </span>
     </div>

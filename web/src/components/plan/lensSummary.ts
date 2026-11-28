@@ -23,7 +23,7 @@ export function lensSummary(lens: Lens, plan: Plan, e: Evaluation, units: UnitSy
   switch (lens) {
     case 'all': {
       const unknown = e.unknownKm > 0.5 ? `, ${distance(e.unknownKm, units)} without a forecast` : '';
-      return `Every condition at once: the worst sets each stretch${unknown}`;
+      return `The worst of every condition, stretch by stretch${unknown}`;
     }
     case 'sky': {
       const worst = rs.reduce<(typeof rs)[number] | null>((w, r) => (lensLevel(r.assessment, 'sky')! > (w ? lensLevel(w.assessment, 'sky')! : 0) ? r : w), null);

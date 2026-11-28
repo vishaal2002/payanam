@@ -4,7 +4,7 @@ import type { PlacePhoto } from '../../api/photos';
 import { RISK_LEVELS } from '../../domain/modes';
 import type { PauseAdvice } from '../../domain/pause';
 import type { Evaluation, Plan } from '../../domain/window';
-import { clock, distance, duration, type UnitSystem } from '../../lib/format';
+import { clock, clockParts, distance, duration, type UnitSystem } from '../../lib/format';
 import { EASE } from '../../lib/motion';
 import { riskVar } from '../../lib/riskStyle';
 import { sfx } from '../../sound';
@@ -27,6 +27,19 @@ interface PauseCardProps {
   onShow: (advice: PauseAdvice | null) => void;
 }
 
+/** "6:30", "tomorrow 6:30", "Sat 6:30": a time inside a sentence. */
+function timeIn(ms: number, nowMs: number): string {
+  const { time, day } = clockParts(ms, nowMs);
+  if (day === 'Today') return time;
+  return day === 'Tomorrow' ? `tomorrow ${time}` : `${day} ${time}`;
+}
+
+/** "from 7:03 to 7:33", the day said once. */
+function range(a: number, b: number, nowMs: number): string {
+  const same = clockParts(a, nowMs).day === clockParts(b, nowMs).day;
+  return `from ${timeIn(a, nowMs)} to ${same ? clockParts(b, nowMs).time : timeIn(b, nowMs)}`;
+}
+
 const STOP_WORD: Record<string, string> = { fuel: 'fuel stop', ev: 'charging point', food: 'place to eat', toilets: 'toilets' };
 
 /**
@@ -40,7 +53,9 @@ export function PauseCard({ advice, plan, units, destination, photo, onFocus, sh
   const { base, paused, at, stop, place, startMs, endMs, waitAtHome } = advice;
   const saving = waitAtHome ? duration((waitAtHome.arriveMs - paused.arriveMs) / 1000) : null;
   const now = plan.createdMs;
-  const leave = base.offset === 0 ? 'Leave now' : `Leave at ${clock(base.departMs, now)}`;
+  const leaveAt = clockParts(base.departMs, now);
+  const leaveDay = leaveAt.day === 'Today' ? '' : leaveAt.day === 'Tomorrow' ? ' tomorrow' : ` on ${leaveAt.day}`;
+  const leave = base.offset === 0 ? 'Leave now' : `Leave${leaveDay} at ${leaveAt.time}`;
   const breakS = (endMs - startMs) / 1000;
   const spot = place ?? stop ?? at;
   const where = place ? place.title : stop ? `at ${stop.name || 'a mapped stop'}` : `near the ${distance(at.km, units)} mark${at.road ? ` on ${at.road}` : ''}`;
@@ -74,14 +89,14 @@ export function PauseCard({ advice, plan, units, destination, photo, onFocus, sh
           <p className="mt-0.5 font-mono text-[13px] text-ink-3">
             {place
               ? `${distance(place.km, units, 0)} in · ${place.offKm < 0.8 ? 'by the road' : `${distance(place.offKm, units)} off the road`} · hours not listed`
-              : `${clock(startMs, now)} to ${clock(endMs, now)}${kind ? ` · ${kind}${stop?.open ? ', open then' : ''}` : ''}`}
+              : `${range(startMs, endMs, now)}${kind ? ` · ${kind}${stop?.open ? ', open then' : ''}` : ''}`}
           </p>
         </div>
       </div>
       {place && photo && <PhotoCredit photo={photo} units={units} />}
 
       <p className="mt-3 max-w-[62ch] text-[14px] leading-relaxed text-ink-2">
-        {leave}, and stop from {clock(startMs, now)} to {clock(endMs, now)}. The worst you’d meet drops from{' '}
+        {leave}, and stop {range(startMs, endMs, now)}. The worst you’d meet drops from{' '}
         <b className="font-semibold" style={{ color: `var(--risk-${base.worst}-ink)` }}>
           {RISK_LEVELS[base.worst].toLowerCase()}
         </b>{' '}
@@ -89,7 +104,7 @@ export function PauseCard({ advice, plan, units, destination, photo, onFocus, sh
         <b className="font-semibold" style={{ color: `var(--risk-${paused.worst}-ink)` }}>
           {RISK_LEVELS[paused.worst].toLowerCase()}
         </b>
-        , and you reach {destination || 'your destination'} at {clock(paused.arriveMs, now)}
+        , and you reach {destination || 'your destination'} at {timeIn(paused.arriveMs, now)}
         {saving ? `, ${saving} sooner than waiting at home.` : '. No later departure in the window is this calm.'}
       </p>
 
@@ -115,7 +130,7 @@ export function PauseCard({ advice, plan, units, destination, photo, onFocus, sh
             startMs: base.departMs,
             endMs: paused.arriveMs,
             details: [
-              `${leave}. Break ${place ? `at ${place.title}` : where} from ${clock(startMs, now)} to ${clock(endMs, now)}.`,
+              `${leave}. Break ${place ? `at ${place.title}` : where} ${range(startMs, endMs, now)}.`,
               `Arrive about ${clock(paused.arriveMs, now)}.`,
             ],
           }}
