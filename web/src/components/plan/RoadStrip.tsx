@@ -189,6 +189,7 @@ export function RoadStrip(p: Readonly<RoadStripProps>) {
   const Y = (km: number) => PAD_TOP + yAtKm(layout, km);
 
   const frame = useRef<HTMLDivElement>(null);
+  const width = useWidth(frame);
   useReadingLine(frame, layout, p.onReadingKm, p.previewing, p.playheadKm);
 
   const [active, setActive] = useState<string | null>(null);
@@ -294,6 +295,7 @@ export function RoadStrip(p: Readonly<RoadStripProps>) {
                 title={row.kind === 'end' && p.endTitle ? p.endTitle : row.title}
                 photo={row.place ? p.photos.get(String(row.place.pageId)) ?? null : null}
                 highlighted={near === row.id || active === row.id}
+                width={width}
                 onActive={(on) => setActive(on ? row.id : null)}
                 onFocus={p.onFocus}
               />
@@ -535,6 +537,7 @@ function Row({
   title,
   photo,
   highlighted,
+  width,
   onActive,
   onFocus,
 }: Readonly<{
@@ -546,6 +549,8 @@ function Row({
   title: string;
   photo: PlacePhoto | null;
   highlighted: boolean;
+  /** The strip's width, px (0 until measured). */
+  width: number;
   onActive: (on: boolean) => void;
   onFocus: (at: MapFocus | null) => void;
 }>) {
@@ -557,6 +562,9 @@ function Row({
   const label = `${t.time}${newDay && t.day !== 'Today' ? ` ${t.day.toLowerCase()}` : ''}, ${at}: ${title}${detail ? `. ${detail}` : ''}`;
   const focus = { lat: row.lat, lng: row.lng };
   const ends = row.kind === 'start' || row.kind === 'end';
+  // About 7.8 px a character at 14 px semibold: does the title need a second line?
+  const textW = width - (CLOCK_W + COLS_W + RAIL_X + 16) - 16 - (photo ? 50 : 0);
+  const longTitle = width > 0 && title.length * 7.8 > textW;
 
   return (
     <li className="group absolute inset-x-0 transition-[top] duration-300 ease-[var(--ease-glide)]" style={{ top: y - 11 }}>
@@ -613,8 +621,9 @@ function Row({
             </span>
           )}
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-[14px] font-semibold leading-[20px] text-ink">{title}</span>
-            {detail && <span className="line-clamp-2 text-[13px] leading-[18px] text-ink-2">{detail}</span>}
+            {/* Three lines at most, so rows never collide: a long title takes two of them. */}
+            <span className={`block text-[14px] font-semibold leading-[20px] text-ink ${longTitle ? "line-clamp-2" : "truncate"}`}>{title}</span>
+            {detail && <span className={`text-[13px] leading-[18px] text-ink-2 ${longTitle ? "line-clamp-1" : "line-clamp-2"}`}>{detail}</span>}
           </span>
         </div>
         {photo && <PhotoCredit photo={photo} units={units} />}
@@ -636,4 +645,17 @@ function PhotoCredit({ photo, units }: Readonly<{ photo: PlacePhoto; units: Unit
       {near}Photo: {photo.credit.artist} · {photo.credit.license}
     </a>
   );
+}
+
+/** An element's width, px, kept current as it resizes (0 until measured). */
+function useWidth(ref: RefObject<HTMLElement | null>): number {
+  const [w, setW] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([entry]) => setW(Math.round(entry!.contentRect.width)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref]);
+  return w;
 }

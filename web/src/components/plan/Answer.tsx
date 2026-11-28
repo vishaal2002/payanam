@@ -121,7 +121,8 @@ export function Answer(p: Readonly<AnswerProps>) {
     primary = <NavigateMenu plan={plan} selected={e} trip={trip} />;
   }
   const navSecondary = trip && !unreachable && verdict.offBest && verdict.tone !== 'hold';
-  const calendarSecondary = event && !unreachable && !(verdict.tone === 'wait' && !verdict.offBest);
+  // No reminder to leave into a hold; a wait's reminder is already the primary action.
+  const calendarSecondary = event && !unreachable && verdict.tone !== 'hold' && !(verdict.tone === 'wait' && !verdict.offBest);
 
   return (
     <section aria-labelledby={`${id}-headline`} className="relative isolate rounded-[24px] bg-raised p-5 shadow-[inset_0_0_0_1px_var(--line-2),0_24px_48px_-32px_rgb(var(--shadow)/0.55)]">
@@ -142,7 +143,7 @@ export function Answer(p: Readonly<AnswerProps>) {
       <p className="flex items-center gap-1.5 text-[13px] font-semibold" style={{ color: unreachable ? 'var(--ink-2)' : tone.ink }}>
         <ToneIcon size={15} weight="fill" aria-hidden />
         {unreachable ? 'Planned to the road’s end' : tone.label}
-        {verdict.offBest && !unreachable && <span className="font-medium text-ink-3">· not the best departure</span>}
+        {verdict.offBest && !unreachable && <span className="font-medium text-ink-3">· not the suggested time</span>}
       </p>
 
       <Crossfade k={headline} reduce={Boolean(reduce)}>
@@ -200,7 +201,7 @@ export function Answer(p: Readonly<AnswerProps>) {
       <div className="mt-4 flex flex-wrap items-center gap-2">
         {primary}
         {navSecondary && <NavigateMenu plan={plan} selected={e} trip={trip} quiet />}
-        {calendarSecondary && <CalendarButton event={event} label={verdict.offBest ? 'Add to calendar' : 'Remind me'} />}
+        {calendarSecondary && <CalendarButton event={event} label="Add to calendar" />}
         {p.showPreview && (
           <button
             type="button"

@@ -70,7 +70,7 @@ export function JourneyHeader({ trip, plan, units, onEdit, onSaveOffline, savedM
             initial={reduce ? false : { opacity: 0 }}
             animate={{ opacity: 1 }}
             transition={{ duration: 0.5, ease: EASE.glide }}
-            className="-mx-4 -mt-1 mb-1 sm:-mx-5"
+            className="relative -mx-4 -mt-1 mb-1 sm:-mx-5"
           >
             <Photo
               info={banner}
@@ -82,6 +82,8 @@ export function JourneyHeader({ trip, plan, units, onEdit, onSaveOffline, savedM
               alt={`${trip.to.name}${banner.kind === 'near' ? ', nearby' : ''}`}
               className="[&>div]:rounded-none"
             />
+            {/* A firmer foot, so the names set over it read on any photo. */}
+            <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-b from-transparent to-panel" />
           </motion.div>
         )}
       </AnimatePresence>
@@ -90,7 +92,7 @@ export function JourneyHeader({ trip, plan, units, onEdit, onSaveOffline, savedM
         initial={reduce ? false : { opacity: 0, y: 6 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ ...SPRING.settle, delay: reduce ? 0 : 0.18 }}
-        className={banner ? 'relative -mt-10' : ''}
+        className={banner ? 'relative -mt-8' : ''}
       >
         {/* From and to, joined by the road. */}
         <p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5" aria-hidden>
