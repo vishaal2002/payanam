@@ -8,7 +8,9 @@
  *   - planning failed: an engine that cranks and doesn't catch;
  *   - the departure scrubber ticks like the indicator relay, crisp at safe hours and low and dull
  *     at risky ones, so you can hear the window;
- *   - night brings crickets, day brings birds; a copied link is a punched ticket.
+ *   - night brings a cricket, day a bird; a copied link is a punched ticket.
+ *
+ * All of them are silent unless the person has switched sound on (see engine).
  */
 import type { RiskLevel } from '../domain/modes';
 import type { VerdictTone } from '../domain/verdict';
@@ -112,11 +114,11 @@ export const sfx = {
   dock: (open: boolean) =>
     cue('dock', 200, (b, t) => whoosh(b, t, 0.34, open ? { from: 400, to: 2400, gain: 0.03 } : { from: 2400, to: 400, gain: 0.026 })),
 
-  /** Day or night: birds, or crickets. */
+  /** Day or night: one chirp of a bird, or of a cricket. Short, so a theme switch stays light. */
   theme: (dark: boolean) =>
     cue('theme', 200, (b, t) => {
-      if (dark) crickets(b, t + 0.05);
-      else birds(b, t + 0.05, { seed: 5 });
+      if (dark) crickets(b, t, { chirps: 1, gain: 0.016 });
+      else birds(b, t, { seed: 5, notes: 2, gain: 0.03 });
     }),
 
   /** The auto pulled up at the end of the route on the map: pom-pom, softer than the reveal's. */
@@ -129,10 +131,6 @@ export const sfx = {
   /** A link copied: a punched ticket. */
   done: () => cue('done', 200, (b, t) => punch(b, t)),
 
-  /** Sound was just switched on: the key, and the engine, so you know it works. */
-  hello: () =>
-    cue('hello', 300, (b, t) => {
-      keyTurn(b, t, { gain: 0.14 });
-      pullAway(b, t + 0.12, 0.04);
-    }),
+  /** Sound was just switched on: the key turning, so you know it works. */
+  hello: () => cue('hello', 300, (b, t) => keyTurn(b, t, { gain: 0.14 })),
 };

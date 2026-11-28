@@ -29,8 +29,10 @@
   --sunken: #eceee9;
   --ink: #101315;
   --ink-2: #434950;
-  --ink-3: #646c73;
-  --line: #d2d6cf;
+  /* 4.72:1 on bg, 5.27 on panel, 5.61 on raised. */
+  --ink-3: #5f666d;
+  /* A visible edge: 1.84:1 on raised, 1.73 on panel. line-2 stays the quiet divider. */
+  --line: #b8bdb5;
   --line-2: #e1e4de;
   --brand: #2747d4;
   --brand-ink: #ffffff;
@@ -49,6 +51,16 @@
   --risk-3: #c82539;
   --risk-4: #5a1d70;
   --risk-x: #bcc0b9;
+  /*
+   * The risk scale as text. The hues above are for fills and lines; set a word in a risk colour
+   * with these. Light: each is 4.5:1 or better on bg, panel and raised (lowest, on bg: 4.76, 4.73,
+   * 4.74, 5.27, 9.23).
+   */
+  --risk-0-ink: #1b7253;
+  --risk-1-ink: #855e00;
+  --risk-2-ink: #ad4311;
+  --risk-3-ink: #b4223a;
+  --risk-4-ink: #5a1d70;
 
   --tone-go: #2f9a72;
   --tone-care: #d39b12;
@@ -64,8 +76,10 @@
   --sunken: #0c0f13;
   --ink: #eef0ec;
   --ink-2: #a9afb5;
+  /* 4.93:1 on raised, 5.53 on bg. */
   --ink-3: #828990;
-  --line: #262b32;
+  /* A visible edge: 1.83:1 on raised, 1.96 on panel. */
+  --line: #40464f;
   --line-2: #1b1f25;
   --brand: #8196ff;
   --brand-ink: #0a0f24;
@@ -84,6 +98,12 @@
   --risk-3: #ff4d5e;
   --risk-4: #b45ad6;
   --risk-x: #3c424a;
+  /* Dark: the hues already read as text, except violet on raised; lowest, on raised: 7.53, 9.64, 6.74, 5.38, 5.42. */
+  --risk-0-ink: #3fbf8f;
+  --risk-1-ink: #f0b82a;
+  --risk-2-ink: #ff7a3d;
+  --risk-3-ink: #ff4d5e;
+  --risk-4-ink: #bf6ee0;
 
   --tone-go: #3fbf8f;
   --tone-care: #f0b82a;
@@ -118,6 +138,12 @@
   --color-risk-3: var(--risk-3);
   --color-risk-4: var(--risk-4);
   --color-risk-x: var(--risk-x);
+  /* Text in a risk colour: text-risk-0-ink and so on. */
+  --color-risk-0-ink: var(--risk-0-ink);
+  --color-risk-1-ink: var(--risk-1-ink);
+  --color-risk-2-ink: var(--risk-2-ink);
+  --color-risk-3-ink: var(--risk-3-ink);
+  --color-risk-4-ink: var(--risk-4-ink);
 
   --ease-glide: cubic-bezier(0.32, 0.72, 0, 1);
 }
@@ -136,6 +162,35 @@ body {
   -moz-osx-font-smoothing: grayscale;
   -webkit-tap-highlight-color: transparent;
   transition: background-color 400ms var(--ease-glide), color 400ms var(--ease-glide);
+}
+
+@layer base {
+  /* Headings break into even lines; paragraphs avoid a lone last word. */
+  h1,
+  h2,
+  h3,
+  h4 {
+    text-wrap: balance;
+  }
+  p,
+  li,
+  figcaption,
+  blockquote {
+    text-wrap: pretty;
+  }
+}
+
+/*
+ * Reduced motion: nothing waits to appear either. Without this, a delayed entrance would sit blank
+ * for its delay and then pop in. (The duration kill switch is with the map rules below.)
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-delay: 0s !important;
+    transition-delay: 0s !important;
+  }
 }
 
 /* ---------- Surfaces ---------- */

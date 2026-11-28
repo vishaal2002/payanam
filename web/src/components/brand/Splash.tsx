@@ -8,8 +8,8 @@ import {
   useSpring,
   useTransform,
 } from 'motion/react';
-import { MoonStarsIcon, SpeakerHighIcon, SpeakerSlashIcon, SteeringWheelIcon, SunHorizonIcon } from '@phosphor-icons/react';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { MoonStarsIcon, SpeakerHighIcon, SunHorizonIcon } from '@phosphor-icons/react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { config } from '../../config/env';
 import { useSound } from '../../hooks/useSound';
 import { BRAND_IDS } from '../../lib/brand';
@@ -31,10 +31,11 @@ import {
   REDUCED_HOLD_MS,
   TAGLINE_AT,
   TAMIL_AT,
+  TAMIL_S,
   hopAt,
   letterAt,
 } from '../../lib/splash';
-import { justUnlocked, setSoundEnabled, soundState, splashScore, subscribeSound, type SoundState, type SplashScore } from '../../sound';
+import { setSoundEnabled, splashScore, type SplashScore } from '../../sound';
 import { DRIVE_OFF_S } from '../../sound/splash';
 import { BrandMark } from '../ui/Wordmark';
 import { AutoRickshaw } from './AutoRickshaw';
@@ -45,7 +46,8 @@ import { AutoRickshaw } from './AutoRickshaw';
  *   0.0s  Before dawn. The pulli (a kolam's dot lattice) glimmers under a night sky and a clock in
  *         the corner reads 5:41. Crickets; off-screen, the meter flag goes down and the starter
  *         lever is pulled: you hear the auto before you see it.
- *   0.5   An auto rickshaw putters in from the left, headlamp on, towing a cloth banner that reads
+ *   0.5   An auto rickshaw putters in from the left, headlamp on, towing a cloth banner, stretched
+ *         between two battens and hemmed in marigold, that reads
  *         "Payanam". Its back wheel lays a kolam line through the pulli on the road, one unbroken
  *         line, the way a kolam is drawn. Two passengers wave. It hops a speed breaker.
  *   1.9   As it pulls up, the sky turns: the night lifts, a warm flare rises behind the name, the
@@ -57,6 +59,7 @@ import { AutoRickshaw } from './AutoRickshaw';
  *         the scene irises open from the milestone onto the live map underneath.
  *
  * Every beat has a sound placed on its frame (sound/splash), from the same timeline (lib/splash).
+ * It plays silently unless sound is on; "Turn the key" opts in and the score joins mid-reveal.
  * Click or any key skips. Reduced motion gets the finished picture, held briefly, then a fade.
  */
 
@@ -68,6 +71,14 @@ const CLOTH = [
   'M0 3 Q 25 0 50 3 T 100 3 L 100 37 Q 75 40 50 37 T 0 37 Z',
   'M0 3 Q 25 6 50 3 T 100 3 L 100 37 Q 75 34 50 37 T 0 37 Z',
 ];
+/** The marigold hems along the top and bottom edges, and the running stitch just inside them. */
+const HEM_TOP = ['M0 4.6 Q 25 1.6 50 4.6 T 100 4.6', 'M0 4.6 Q 25 7.6 50 4.6 T 100 4.6'];
+const HEM_BOTTOM = ['M0 35.4 Q 25 32.4 50 35.4 T 100 35.4', 'M0 35.4 Q 25 38.4 50 35.4 T 100 35.4'];
+const STITCH_TOP = ['M1 8 Q 25 5 50 8 T 99 8', 'M1 8 Q 25 11 50 8 T 99 8'];
+const STITCH_BOTTOM = ['M1 32 Q 25 29 50 32 T 99 32', 'M1 32 Q 25 35 50 32 T 99 32'];
+/** It flaps while it's towed, then stops once it has dropped away. */
+const FLAP = { duration: 0.22, repeat: Math.ceil((BANNER_DROP + 0.5) / 0.22), repeatType: 'mirror', ease: 'easeInOut' } as const;
+const WOOD = '#8a6534';
 
 /**
  * The kolam the auto lays on the road: pulli in a row, and one line weaving over one dot and under
@@ -110,6 +121,8 @@ function Reveal({ onDone }: Readonly<{ onDone: () => void }>) {
   const done = useRef(false);
   const score = useRef<SplashScore | null>(null);
   const sound = useSound();
+  const chip = useRef<HTMLButtonElement>(null);
+  const folds = `folds-${useId().replace(/[^\w-]/g, '')}`;
   const letters = [...config.appName];
 
   // The convoy (banner, ropes, auto) drives `offset` px in from the left to its spot.
@@ -181,7 +194,18 @@ function Reveal({ onDone }: Readonly<{ onDone: () => void }>) {
           animate(minutes, CLOCK_TO_MIN, { duration: DAWN_AT + DAWN_S, ease: [0.3, 0, 0.6, 1] }),
         ];
     const timer = window.setTimeout(finish, still ? REDUCED_HOLD_MS : HOLD_MS);
-    const skip = () => finish();
+    const skip = (e: KeyboardEvent) => {
+      // Tab reaches the splash's own buttons instead of skipping past them; modifiers alone do nothing.
+      if (e.key === 'Tab') {
+        if (!root.current?.contains(document.activeElement)) {
+          e.preventDefault();
+          chip.current?.focus();
+        }
+        return;
+      }
+      if (e.key === 'Shift' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Meta') return;
+      finish();
+    };
     window.addEventListener('keydown', skip);
     return () => {
       for (const c of controls) c.stop();
@@ -197,7 +221,6 @@ function Reveal({ onDone }: Readonly<{ onDone: () => void }>) {
   return (
     <motion.div
       ref={root}
-      role="presentation"
       onClick={finish}
       className="fixed inset-0 z-[1500] cursor-pointer overflow-hidden bg-bg"
       style={{
@@ -270,8 +293,11 @@ function Reveal({ onDone }: Readonly<{ onDone: () => void }>) {
 
       <div className="absolute inset-0 grid place-items-center px-4">
         <div className="relative flex flex-col items-start">
-          {/* The lockup, the same shape as the header's so the hand-off scales cleanly, with the auto parked beside it. */}
-          <div className="relative flex items-end gap-[0.32em] text-[34px] text-ink sm:text-[54px] lg:text-[76px]">
+          {/*
+            The lockup, the same shape as the header's so the hand-off scales cleanly. The auto parks
+            beside it without taking up room, so once it drives off the name sits in the centre.
+          */}
+          <div className="relative flex items-end gap-[0.32em] text-[30px] text-ink sm:text-[54px] lg:text-[76px]">
             {/* The road, right across the screen. */}
             <motion.span
               aria-hidden
@@ -295,8 +321,9 @@ function Reveal({ onDone }: Readonly<{ onDone: () => void }>) {
               </motion.span>
             </span>
 
-            <motion.span layoutId={BRAND_IDS.name} layoutCrossfade={false} className="display relative leading-none [text-wrap:nowrap]" aria-label={config.appName}>
-              {/* The banner the auto tows in: cloth, flapping, with a stitched hem. It drops away on arrival. */}
+            <motion.span layoutId={BRAND_IDS.name} layoutCrossfade={false} className="display relative leading-none [text-wrap:nowrap]">
+              <span className="sr-only">{config.appName}</span>
+              {/* The banner the auto tows in: cloth between two battens, hemmed and stitched, flapping. It drops away on arrival. */}
               {!still && (
                 <motion.span aria-hidden className="pointer-events-none absolute -inset-x-[0.2em] -bottom-[0.1em] -top-[0.14em] block" style={{ x: driveX }}>
                   <motion.span
@@ -306,20 +333,40 @@ function Reveal({ onDone }: Readonly<{ onDone: () => void }>) {
                     transition={{ duration: 0.45, ease: EASE.depart, delay: BANNER_DROP }}
                   >
                     <svg viewBox="0 0 100 40" preserveAspectRatio="none" className="absolute inset-0 h-full w-full overflow-visible">
-                      <motion.path
-                        d={CLOTH[0]}
-                        fill="var(--raised)"
-                        stroke="var(--line)"
-                        strokeWidth={1}
-                        vectorEffect="non-scaling-stroke"
-                        animate={{ d: CLOTH }}
-                        transition={{ duration: 0.22, repeat: Infinity, repeatType: 'mirror', ease: 'easeInOut' }}
-                      />
-                      <rect x={2.2} y={7} width={95.6} height={26} fill="none" stroke="var(--brand)" strokeWidth={1.2} strokeDasharray="4 3" vectorEffect="non-scaling-stroke" opacity={0.7} />
+                      <defs>
+                        {/* Soft folds across the cloth, darker where it sags between the ropes' pull. */}
+                        <linearGradient id={folds} x1="0" x2="1" y1="0" y2="0">
+                          <stop offset="0" stopColor="rgb(var(--shadow))" stopOpacity={0.1} />
+                          <stop offset="0.16" stopColor="rgb(var(--shadow))" stopOpacity={0} />
+                          <stop offset="0.36" stopColor="rgb(var(--shadow))" stopOpacity={0.07} />
+                          <stop offset="0.55" stopColor="rgb(var(--shadow))" stopOpacity={0} />
+                          <stop offset="0.76" stopColor="rgb(var(--shadow))" stopOpacity={0.08} />
+                          <stop offset="1" stopColor="rgb(var(--shadow))" stopOpacity={0.02} />
+                        </linearGradient>
+                      </defs>
+                      <motion.path d={CLOTH[0]} fill="var(--raised)" animate={{ d: CLOTH }} transition={FLAP} />
+                      <motion.path d={CLOTH[0]} fill={`url(#${folds})`} animate={{ d: CLOTH }} transition={FLAP} />
+                      {[HEM_TOP, HEM_BOTTOM].map((hem) => (
+                        <motion.path key={hem[0]} d={hem[0]} fill="none" stroke="#f0801c" strokeWidth={3} vectorEffect="non-scaling-stroke" animate={{ d: hem }} transition={FLAP} />
+                      ))}
+                      {[STITCH_TOP, STITCH_BOTTOM].map((stitch) => (
+                        <motion.path
+                          key={stitch[0]}
+                          d={stitch[0]}
+                          fill="none"
+                          stroke="var(--ink-3)"
+                          strokeWidth={1}
+                          strokeDasharray="3 3"
+                          vectorEffect="non-scaling-stroke"
+                          opacity={0.55}
+                          animate={{ d: stitch }}
+                          transition={FLAP}
+                        />
+                      ))}
                     </svg>
-                    {/* Marigold tabs at the hem's corners. */}
-                    <span className="absolute -left-[0.06em] top-1/2 size-[0.16em] -translate-y-1/2 rounded-full bg-[#f0801c]" />
-                    <span className="absolute -right-[0.06em] top-1/2 size-[0.16em] -translate-y-1/2 rounded-full bg-[#f0801c]" />
+                    {/* The battens the cloth is tied to; the ropes take the one at the front. */}
+                    <span className="absolute -left-[0.03em] -top-[0.06em] -bottom-[0.06em] w-[0.06em] rounded-full" style={{ background: WOOD }} />
+                    <span className="absolute -right-[0.03em] -top-[0.06em] -bottom-[0.06em] w-[0.06em] rounded-full" style={{ background: WOOD }} />
                   </motion.span>
                 </motion.span>
               )}
@@ -339,7 +386,7 @@ function Reveal({ onDone }: Readonly<{ onDone: () => void }>) {
             </motion.span>
 
             {/* The auto, with the ropes that tow the banner, parked beside the name. */}
-            <motion.div ref={autoRef} className="relative ml-[0.3em] w-[2.3em] shrink-0 sm:w-[2.7em] lg:w-[3em]" style={{ x: autoX }} exit={{ opacity: 1 }}>
+            <motion.div ref={autoRef} className="absolute bottom-0 left-full ml-[0.62em] w-[2.3em] sm:w-[2.7em] lg:w-[3em]" style={{ x: autoX }} exit={{ opacity: 1 }}>
               {/* The line the auto draws: a kolam weave through pulli on the road, laid by the back wheel. */}
               <span aria-hidden className="pointer-events-none absolute bottom-[-0.13em] right-[74%] h-[0.22em] w-[200vw] overflow-hidden">
                 <motion.span className="absolute inset-0 block" style={{ x: trailX }}>
@@ -381,19 +428,19 @@ function Reveal({ onDone }: Readonly<{ onDone: () => void }>) {
           </div>
 
           {/* Under the line the auto drew, the name is written in Tamil. */}
-          <motion.div className="relative mt-3 w-full pl-[1.24em] text-[34px] sm:mt-4 sm:text-[54px] lg:text-[76px]" exit={{ opacity: 0, transition: { duration: 0.2 } }}>
-            <div className="mt-5 flex items-baseline justify-between gap-6">
+          <motion.div className="relative mt-3 w-full pl-[1.24em] text-[30px] sm:mt-4 sm:text-[54px] lg:text-[76px]" exit={{ opacity: 0, transition: { duration: 0.2 } }}>
+            <div className="mt-5 flex flex-col items-start gap-2">
               <motion.span
                 lang="ta"
                 className="font-tamil text-[20px] font-medium text-ink-2 sm:text-[26px]"
                 initial={still ? false : { clipPath: 'inset(0 100% 0 0)' }}
-                animate={{ clipPath: 'inset(0 0% 0 0)' }}
-                transition={{ duration: 0.9, ease: EASE.glide, delay: late(TAMIL_AT) }}
+                animate={{ clipPath: 'inset(0 -10% 0 0)' }}
+                transition={{ duration: TAMIL_S, ease: EASE.glide, delay: late(TAMIL_AT) }}
               >
                 பயணம்
               </motion.span>
               <motion.span
-                className="hidden font-mono text-[10.5px] uppercase tracking-[0.22em] text-ink-3 sm:inline"
+                className="hidden font-mono text-[11px] uppercase tracking-[0.2em] text-ink-2 sm:inline"
                 initial={still ? false : { opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ ...SPRING.settle, delay: late(TAGLINE_AT) }}
@@ -405,152 +452,63 @@ function Reveal({ onDone }: Readonly<{ onDone: () => void }>) {
         </div>
       </div>
 
-      <motion.p
-        className="absolute bottom-7 left-5 font-mono sm:inset-x-0 sm:bottom-6 sm:left-0 sm:text-center text-[10px] uppercase tracking-[0.24em] text-ink-3"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 0.8 }}
-        exit={{ opacity: 0, transition: { duration: 0.15 } }}
-        transition={{ delay: late(1.2), duration: 0.6 }}
-      >
-        Tap to skip
-      </motion.p>
+      <div className="absolute inset-x-4 bottom-[max(16px,env(safe-area-inset-bottom))] flex items-end justify-between gap-3">
+        <motion.button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            finish();
+          }}
+          onKeyDown={(e) => {
+            // Enter and Space press the button; any other key still skips.
+            if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
+          }}
+          className="press inline-flex min-h-11 items-center rounded-full bg-raised/90 px-4 text-[13px] font-medium text-ink-2 shadow-[inset_0_0_0_1px_var(--line)] hover:text-ink"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0, transition: { duration: 0.15 } }}
+          transition={{ delay: late(0.9), duration: 0.5 }}
+        >
+          Skip intro
+        </motion.button>
 
-      {/* Sound: the browser keeps a fresh page silent until you interact, so this is also the way in. */}
-      <motion.button
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          // The press itself may have been what unlocked sound: then it's on, as asked.
-          if (justUnlocked()) setSoundEnabled(true);
-          else setSoundEnabled(sound !== 'on');
-        }}
-        onKeyDown={(e) => e.stopPropagation()}
-        aria-pressed={sound === 'on'}
-        className="press glass absolute bottom-4 right-4 inline-flex min-h-10 items-center gap-2 rounded-full px-3.5 text-[12px] font-medium text-ink-2 hover:text-ink"
-        initial={{ opacity: 0, y: 6 }}
-        animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, transition: { duration: 0.15 } }}
-        transition={{ delay: late(0.5), duration: 0.4 }}
-      >
-        {sound === 'on' ? <SpeakerHighIcon size={16} weight="duotone" aria-hidden /> : <SpeakerSlashIcon size={16} weight="duotone" aria-hidden />}
-        {soundLabel(sound)}
-      </motion.button>
+        {/* Sound is an invitation: the reveal plays silently until someone turns the key. */}
+        <motion.button
+          ref={chip}
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setSoundEnabled(sound !== 'on');
+          }}
+          onKeyDown={(e) => {
+            // Enter and Space press the button; any other key still skips.
+            if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
+          }}
+          aria-pressed={sound === 'on'}
+          className="press inline-flex min-h-11 items-center gap-2 rounded-full bg-raised px-4 text-[13px] font-medium text-ink shadow-[inset_0_0_0_1px_var(--line),0_10px_30px_-14px_rgb(var(--shadow)/0.6)]"
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, transition: { duration: 0.15 } }}
+          transition={{ delay: late(0.4), duration: 0.4 }}
+        >
+          <SpeakerHighIcon size={17} weight={sound === 'on' ? 'fill' : 'duotone'} className="text-brand" aria-hidden />
+          {sound === 'on' ? (
+            'Sound on'
+          ) : (
+            <span>
+              Turn the key <span className="text-ink-3">for sound</span>
+            </span>
+          )}
+        </motion.button>
+      </div>
     </motion.div>
   );
 }
-
-const soundLabel = (s: SoundState) => {
-  if (s === 'on') return 'Sound on';
-  return s === 'locked' ? 'Tap for sound' : 'Sound off';
-};
-
-/** How long to wait for the browser to say whether sound may start on its own. */
-const PROBE_MS = 220;
-
-type Phase = 'probe' | 'gate' | 'run';
 
 /**
- * Sound is part of the reveal, so it starts on: where the browser lets a page play sound straight
- * away, the reveal runs at once with its score. Where it doesn't (most fresh loads), the reveal
- * waits on one press, the ignition, which is the gesture browsers require, and then runs with sound
- * from its first frame. With sound switched off, it runs at once in silence.
+ * The reveal, at once and never gated: it plays silently unless sound is on, and anyone can opt in
+ * from it, skip it, or simply wait the three seconds.
  */
 export function Splash({ onDone }: Readonly<{ onDone: () => void }>) {
-  const [phase, setPhase] = useState<Phase>(() => (soundState() === 'locked' ? 'probe' : 'run'));
-
-  useEffect(() => {
-    if (phase !== 'probe') return;
-    const settle = () => {
-      if (soundState() !== 'locked') setPhase('run');
-    };
-    const unsubscribe = subscribeSound(settle);
-    const t = window.setTimeout(() => setPhase(soundState() === 'locked' ? 'gate' : 'run'), PROBE_MS);
-    return () => {
-      unsubscribe();
-      window.clearTimeout(t);
-    };
-  }, [phase]);
-
-  if (phase === 'run') return <Reveal onDone={onDone} />;
-  return <Ignition ready={phase === 'gate'} onStart={() => setPhase('run')} />;
-}
-
-/** The start gate: one press to set off, which is also what lets the browser play the journey's sound. */
-function Ignition({ ready, onStart }: Readonly<{ ready: boolean; onStart: () => void }>) {
-  const reduce = useReducedMotion();
-  const button = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (!ready) return;
-    button.current?.focus({ preventScroll: true });
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Tab' || e.key === 'Shift') return;
-      e.preventDefault();
-      onStart();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [ready, onStart]);
-
-  return (
-    <motion.div
-      role="dialog"
-      aria-label="Start Payanam"
-      onClick={ready ? onStart : undefined}
-      className={`fixed inset-0 z-[1500] overflow-hidden bg-bg ${ready ? 'cursor-pointer' : ''}`}
-      exit={{ opacity: 0, transition: { duration: 0.3 } }}
-    >
-      <div aria-hidden className="pulli absolute inset-0 opacity-50" />
-      <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_50%_40%_at_50%_50%,var(--bg)_35%,transparent_80%)]" />
-      {ready && (
-        <div className="absolute inset-0 grid place-items-center px-6">
-          <motion.div
-            className="flex flex-col items-center text-center"
-            initial={reduce ? { opacity: 0 } : { opacity: 0, y: 10, filter: 'blur(6px)' }}
-            animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-            transition={SPRING.settle}
-          >
-            <span className="relative grid size-[92px] place-items-center">
-              {!reduce && (
-                <motion.span
-                  aria-hidden
-                  className="absolute inset-0 rounded-full border border-brand/50"
-                  animate={{ scale: [1, 1.35], opacity: [0.7, 0] }}
-                  transition={{ duration: 1.8, repeat: Infinity, ease: 'easeOut' }}
-                />
-              )}
-              <button
-                ref={button}
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onStart();
-                }}
-                className="press relative grid size-[92px] place-items-center rounded-full bg-ink text-bg shadow-[0_18px_40px_-16px_var(--brand)] outline-offset-4"
-                aria-describedby="ignition-hint"
-              >
-                <SteeringWheelIcon size={38} weight="duotone" aria-hidden />
-                <span className="sr-only">Start the journey, with sound</span>
-              </button>
-            </span>
-            <p className="title mt-6 text-[22px] text-ink sm:text-[26px]">Start the journey</p>
-            <p id="ignition-hint" className="mt-1.5 text-[13px] text-ink-3">
-              With sound. Tap anywhere or press any key.
-            </p>
-          </motion.div>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setSoundEnabled(false);
-              onStart();
-            }}
-            className="press glass absolute bottom-4 right-4 inline-flex min-h-10 items-center gap-2 rounded-full px-3.5 text-[12px] font-medium text-ink-2 hover:text-ink"
-          >
-            <SpeakerSlashIcon size={16} weight="duotone" aria-hidden /> Start muted
-          </button>
-        </div>
-      )}
-    </motion.div>
-  );
+  return <Reveal onDone={onDone} />;
 }

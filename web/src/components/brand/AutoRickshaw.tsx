@@ -42,7 +42,7 @@ export interface AutoMotion {
   honk: MotionValue<number>;
   /** The engine's running: exhaust puffs. */
   running: boolean;
-  /** Reduced motion: still, nobody waves. */
+  /** Reduced motion, or an auto that has settled: still, nobody waves, no exhaust. */
   still: boolean;
   /** Headlamp beam on the road ahead, 0 to 1. Night driving only. */
   beam?: MotionValue<number>;
@@ -90,8 +90,8 @@ function Arm({ shoulder, hand, sleeve, skin, still, delay = 0, children }: Reado
   return (
     <motion.g
       style={{ transformBox: 'view-box', transformOrigin: `${sx}px ${sy}px` }}
-      animate={still ? undefined : { rotate: [-16, 14, -16] }}
-      transition={{ duration: 0.62, repeat: Infinity, ease: 'easeInOut', delay }}
+      animate={still ? { rotate: 0 } : { rotate: [-16, 14, -16] }}
+      transition={still ? { duration: 0.3 } : { duration: 0.62, repeat: Infinity, ease: 'easeInOut', delay }}
     >
       <path d={`M${sx} ${sy} Q${ex} ${ey} ${hx} ${hy}`} fill="none" stroke={sleeve} strokeWidth={5.5} strokeLinecap="round" />
       <path d={`M${ex} ${ey} Q${(ex + hx) / 2} ${(ey + hy) / 2} ${hx} ${hy}`} fill="none" stroke={skin} strokeWidth={4} strokeLinecap="round" />
@@ -129,21 +129,24 @@ export function AutoRickshaw({ wheel, lift, bounce, honk, running, still, beam, 
     <svg viewBox="0 0 220 150" className={`overflow-visible ${className}`} aria-hidden>
       <ellipse cx={112} cy={146.5} rx={96} ry={3.6} fill="rgb(0 0 0 / 0.16)" />
 
-      {/* Exhaust: little grey puffs from the tailpipe while the engine runs. */}
-      <motion.g animate={{ opacity: running && !still ? 1 : 0 }} transition={{ duration: 0.4 }}>
-        {[0, 0.3, 0.6].map((d) => (
-          <motion.circle
-            key={d}
-            cx={12}
-            cy={120}
-            r={3}
-            fill="#9aa1a6"
-            initial={{ opacity: 0 }}
-            animate={still ? undefined : { cx: [12, -14], cy: [120, 112], r: [2.5, 8], opacity: [0.55, 0] }}
-            transition={{ duration: 0.9, repeat: Infinity, ease: 'easeOut', delay: d }}
-          />
-        ))}
-      </motion.g>
+      {/* Exhaust: little grey puffs from the tailpipe while the engine runs. Transforms only, so they never repaint the drawing. */}
+      {running && !still && (
+        <g>
+          {[0, 0.3, 0.6].map((d) => (
+            <motion.circle
+              key={d}
+              cx={12}
+              cy={120}
+              r={4}
+              fill="#9aa1a6"
+              style={{ transformBox: 'fill-box', transformOrigin: 'center' }}
+              initial={{ opacity: 0 }}
+              animate={{ x: [0, -26], y: [0, -8], scale: [0.6, 2], opacity: [0.55, 0] }}
+              transition={{ duration: 0.9, repeat: Infinity, ease: 'easeOut', delay: d }}
+            />
+          ))}
+        </g>
+      )}
 
       {beam && (
         <motion.g style={{ y: up, opacity: beam }}>
@@ -250,8 +253,8 @@ export function AutoRickshaw({ wheel, lift, bounce, honk, running, still, beam, 
         {/* Nimbu-mirchi, swinging under the nose. */}
         <motion.g
           style={{ transformBox: 'view-box', transformOrigin: '191px 123px' }}
-          animate={still ? undefined : { rotate: [-14, 12, -14] }}
-          transition={{ duration: 0.8, repeat: Infinity, ease: 'easeInOut' }}
+          animate={still ? { rotate: 0 } : { rotate: [-14, 12, -14] }}
+          transition={still ? { duration: 0.3 } : { duration: 0.8, repeat: Infinity, ease: 'easeInOut' }}
         >
           <path d="M191 123 V131" stroke="#e8e2cf" strokeWidth={0.8} />
           <circle cx={191} cy={133} r={3} fill="#a5c93b" stroke="#6f8c1f" strokeWidth={0.6} />

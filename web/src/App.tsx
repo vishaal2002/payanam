@@ -46,7 +46,7 @@ const TimeDock = lazy(() => loadDock().then((m) => ({ default: m.TimeDock })));
 
 const initialTrip = tripFromSearch(window.location.search);
 /** Decided once per page load (StrictMode double-renders must not replay or skip it). */
-const PLAY_INTRO = shouldPlayIntro();
+const PLAY_INTRO = shouldPlayIntro(Boolean(initialTrip));
 
 
 export default function App() {

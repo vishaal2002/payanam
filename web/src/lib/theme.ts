@@ -30,10 +30,19 @@ export function resolvedTheme(): Theme {
   return window.matchMedia(query).matches ? 'dark' : 'light';
 }
 
+/** The browser's own bars (address bar, status bar) take the page's ground: --bg in index.css. */
+export const THEME_COLOR: Record<Theme, string> = { light: '#e6e8e3', dark: '#0a0c0f' };
+
 function apply() {
   const t = resolvedTheme();
   document.documentElement.dataset.theme = t;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'dark' ? '#0a0c0f' : '#e6e8e3');
+  let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (!meta) {
+    meta = document.createElement('meta');
+    meta.name = 'theme-color';
+    document.head.append(meta);
+  }
+  meta.content = THEME_COLOR[t];
   listeners.forEach((l) => l());
 }
 
