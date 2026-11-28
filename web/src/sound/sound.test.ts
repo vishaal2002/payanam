@@ -1,7 +1,7 @@
 import { cubicBezier } from 'motion';
 import { describe, expect, it } from 'vitest';
 import { EASE } from '../lib/motion';
-import { ARRIVE, BANNER_DROP, BREAKER, DRIVE_DELAY, DRIVE_S, HOLD_S, HORN_AT, JOINTS, hopAt, routeProgressAt, routeTimeAt } from '../lib/splash';
+import { ARRIVE, BANNER_DROP, BREAKER, DRIVE_DELAY, DRIVE_S, HOLD_S, HORN_AT, JOINTS, TAGLINE_AT, TAMIL_AT, TAMIL_S, hopAt, routeProgressAt, routeTimeAt } from '../lib/splash';
 import { BRAKE_AT, engineRateAt, speedAt, splashCues } from './splash';
 
 describe('splash timeline', () => {
@@ -16,6 +16,11 @@ describe('splash timeline', () => {
     expect(routeTimeAt(0)).toBeCloseTo(DRIVE_DELAY, 5);
     expect(routeTimeAt(1)).toBeCloseTo(ARRIVE, 5);
     for (const p of [...JOINTS, BREAKER]) expect(routeProgressAt(routeTimeAt(p))).toBeCloseTo(p, 5);
+  });
+
+  it('writes the Tamil in full, and settles the tagline, before the hand-off', () => {
+    expect(TAMIL_AT + TAMIL_S).toBeLessThan(HOLD_S - 0.1);
+    expect(TAGLINE_AT).toBeLessThan(HOLD_S - 0.3);
   });
 
   it('hops highest over the speed breaker, a little at each joint, and sits flat between', () => {

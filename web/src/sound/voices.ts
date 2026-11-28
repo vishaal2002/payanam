@@ -19,7 +19,7 @@ export interface Bus {
 }
 
 /** Deterministic noise, so offline renders are repeatable. */
-function seeded(seed: number) {
+export function seeded(seed: number) {
   let s = seed >>> 0;
   return () => {
     s = (s * 1664525 + 1013904223) >>> 0;
@@ -28,7 +28,7 @@ function seeded(seed: number) {
 }
 
 const noiseCache = new WeakMap<BaseAudioContext, AudioBuffer>();
-function noise(ctx: BaseAudioContext): AudioBuffer {
+export function noise(ctx: BaseAudioContext): AudioBuffer {
   let b = noiseCache.get(ctx);
   if (!b) {
     b = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);

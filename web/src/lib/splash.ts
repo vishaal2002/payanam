@@ -36,6 +36,8 @@ export const BANNER_DROP = ARRIVE + 0.2;
 export const letterAt = (i: number) => BANNER_DROP + 0.08 + i * 0.04;
 /** The Tamil is written under the line the auto drew. */
 export const TAMIL_AT = ARRIVE + 0.58;
+/** How long the Tamil takes to write: it is whole before the hand-off, never cut off mid-word. */
+export const TAMIL_S = 0.55;
 export const TAGLINE_AT = ARRIVE + 0.8;
 /** The engine settles to an idle and is switched off. */
 export const ENGINE_OFF = ARRIVE + 1.05;

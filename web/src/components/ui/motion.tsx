@@ -39,32 +39,36 @@ export function TiltSurface({ children, className = '', max = 5 }: Readonly<{ ch
 }
 
 /**
- * Words settle into place along Mona Sans' width axis: they arrive condensed and blurred, and
- * widen as they land. One-shot, per `key`.
+ * Words settle into place: each arrives condensed and widens as it lands, the way the width axis
+ * moves in the brand. The widening is a horizontal scale from the word's start (cheap to animate,
+ * unlike font-stretch), and the words rest at the `stretch` width they're set in. One-shot, per
+ * `key`. Screen readers get the sentence once, as text.
  */
 export function KineticWords({
   text,
   className = '',
   delay = 0,
   stretch = 118,
-}: Readonly<{ text: string; className?: string; delay?: number; /** Width the words land at, % (match the surrounding style). */ stretch?: number }>) {
+}: Readonly<{ text: string; className?: string; delay?: number; /** Width the words are set at, % (match the surrounding style). */ stretch?: number }>) {
   const reduce = useReducedMotion();
   const words = text.split(' ');
   return (
-    <span className={className} aria-label={text}>
-      {words.map((w, i) => (
-        <motion.span
-          key={`${w}-${i}`}
-          aria-hidden
-          className="inline-block whitespace-pre"
-          initial={reduce ? false : { opacity: 0, y: '0.35em', filter: 'blur(6px)', fontStretch: '75%' }}
-          animate={{ opacity: 1, y: '0em', filter: 'blur(0px)', fontStretch: `${stretch}%` }}
-          transition={{ type: 'spring', stiffness: 120, damping: 18, delay: delay + i * 0.07 }}
-        >
-          {w}
-          {i < words.length - 1 ? ' ' : ''}
-        </motion.span>
-      ))}
+    <span className={className}>
+      <span className="sr-only">{text}</span>
+      <span aria-hidden style={{ fontStretch: `${stretch}%` }}>
+        {words.map((w, i) => (
+          <motion.span
+            key={`${w}-${i}`}
+            className="inline-block origin-left whitespace-pre"
+            initial={reduce ? false : { opacity: 0, y: '0.35em', scaleX: 0.78 }}
+            animate={{ opacity: 1, y: '0em', scaleX: 1 }}
+            transition={{ type: 'spring', stiffness: 120, damping: 18, delay: delay + i * 0.07 }}
+          >
+            {w}
+            {i < words.length - 1 ? ' ' : ''}
+          </motion.span>
+        ))}
+      </span>
     </span>
   );
 }

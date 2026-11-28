@@ -1,10 +1,12 @@
 import { animate, useMotionValue, useReducedMotion, useSpring, useTransform, type MotionValue } from 'motion/react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { AutoRickshaw } from './AutoRickshaw';
 
 /** The drawing's own width and rear wheel radius (see AutoRickshaw). */
 const AUTO_W = 220;
 const WHEEL_R = 16.5;
+/** A parked auto idles this long, then the engine is switched off and everyone sits still. */
+const IDLE_MS = 3500;
 
 interface MiniAutoProps {
   /** Rendered width in px. */
@@ -26,10 +28,14 @@ interface MiniAutoProps {
 
 /**
  * The reveal's auto, small, for the rest of the app: it drives the loader, putters through search
- * and draws the route on the map. It idles with a little engine shake when it's waiting.
+ * and draws the route on the map. Parked, it idles with a little engine shake for a few seconds and
+ * then switches off, so nothing animates forever where it means nothing.
  */
 export function MiniAuto({ width, travel, moving = false, hop, honk = 0, flip = false, className = '' }: Readonly<MiniAutoProps>) {
-  const still = Boolean(useReducedMotion());
+  const reduce = Boolean(useReducedMotion());
+  const parked = !travel && !moving;
+  const [settled, setSettled] = useState(false);
+  const still = reduce || (parked && settled);
   const spin = useMotionValue(0);
   const shake = useMotionValue(0);
   const horn = useMotionValue(0);
@@ -38,19 +44,28 @@ export function MiniAuto({ width, travel, moving = false, hop, honk = 0, flip = 
   const driven = travel ?? none;
   const wheel = useTransform(() => spin.get() + (driven.get() / radius) * (180 / Math.PI));
   const bump = hop ?? none;
-  const lift = useTransform(() => (still ? 0 : shake.get() + bump.get() * 7));
+  const lift = useTransform(() => (reduce ? 0 : shake.get() + bump.get() * 7));
   // The passengers land a beat after the auto does.
   const lagged = useSpring(lift, { stiffness: 380, damping: 9, mass: 0.7 });
   const bounce = useTransform(() => (lagged.get() - lift.get()) * 1.5);
 
   useEffect(() => {
-    if (still || travel || !moving) return;
-    const c = animate(spin, spin.get() + 360, { duration: 0.45, ease: 'linear', repeat: Infinity });
-    return () => c.stop();
-  }, [still, travel, moving, spin]);
+    if (!parked) return;
+    const t = window.setTimeout(() => setSettled(true), IDLE_MS);
+    return () => window.clearTimeout(t);
+  }, [parked]);
 
   useEffect(() => {
-    if (still) return;
+    if (reduce || travel || !moving) return;
+    const c = animate(spin, spin.get() + 360, { duration: 0.45, ease: 'linear', repeat: Infinity });
+    return () => c.stop();
+  }, [reduce, travel, moving, spin]);
+
+  useEffect(() => {
+    if (still) {
+      shake.set(0);
+      return;
+    }
     // The single cylinder at idle: a quick, small judder.
     const c = animate(shake, [0, 0.9, 0], { duration: 0.16, repeat: Infinity, ease: 'easeInOut' });
     return () => c.stop();
@@ -64,7 +79,7 @@ export function MiniAuto({ width, travel, moving = false, hop, honk = 0, flip = 
 
   return (
     <span className={`inline-block ${className}`} style={{ width, transform: flip ? 'scaleX(-1)' : undefined }} aria-hidden>
-      <AutoRickshaw wheel={wheel} lift={lift} bounce={bounce} honk={horn} running still={still} flip={flip} className="block h-auto w-full" />
+      <AutoRickshaw wheel={wheel} lift={lift} bounce={bounce} honk={horn} running={!still} still={still} flip={flip} className="block h-auto w-full" />
     </span>
   );
 }
