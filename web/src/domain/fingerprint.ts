@@ -7,7 +7,7 @@ import { distance, type UnitSystem } from '../lib/format';
 import type { Checkpoint, Journey } from './journey';
 import { MONTHS, monthRuns, type SeasonOutlook } from './season';
 import { sunPosition } from './sun';
-import type { Evaluation } from './window';
+import type { Evaluation, Reading } from './window';
 
 export interface RoadTraits {
   km: number;
@@ -125,7 +125,7 @@ export function ghatsOf(cps: readonly Checkpoint[]): Ghat[] | null {
 const SUNSET_ALT = -0.833;
 
 /** Share of the road, by km, that this departure drives with the sun down. */
-export function nightShareOf(readings: Pick<Evaluation, 'readings'>['readings']): number | null {
+export function nightShareOf(readings: readonly Pick<Reading, 'checkpoint' | 'etaMs'>[]): number | null {
   let night = 0;
   let total = 0;
   for (const r of readings) {
