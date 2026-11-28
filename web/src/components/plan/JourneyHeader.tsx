@@ -5,7 +5,7 @@ import { roadTraits, traitsLegend, type RoadTraits } from '../../domain/fingerpr
 import { MODES } from '../../domain/modes';
 import type { Plan } from '../../domain/window';
 import { useDestinationPhoto } from '../../hooks/useDestinationPhoto';
-import { clock, distance, duration, type UnitSystem } from '../../lib/format';
+import { clock, clockLater, distance, duration, type UnitSystem } from '../../lib/format';
 import { tripKey } from '../../lib/lastSeen';
 import { JOURNEY_SURFACE } from '../../lib/layout';
 import { MODE_ICON } from '../../lib/modeIcons';
@@ -55,7 +55,7 @@ export function JourneyHeader({ trip, plan, units, onEdit, onSaveOffline, savedM
   const extras = [
     trip.via?.length ? `Via ${trip.via.map((v) => v.name).join(', ')}` : null,
     trip.evRangeKm ? `Electric, ${distance(trip.evRangeKm, units)} range` : null,
-    plan?.deadlineMs ? `Arrive by ${clock(plan.deadlineMs, plan.createdMs)}` : null,
+    plan?.deadlineMs ? `Arrive by ${clockLater(plan.deadlineMs, plan.createdMs)}` : null,
   ].filter(Boolean);
 
   return (

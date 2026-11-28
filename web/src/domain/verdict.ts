@@ -1,4 +1,4 @@
-import { clock, distance, duration, type UnitSystem } from '../lib/format';
+import { clockAt, clockLater, distance, duration, type UnitSystem } from '../lib/format';
 import { RISK_LEVELS, type RiskLevel } from './modes';
 import { PASS_BY_ID } from './passes';
 import type { Factor } from './risk';
@@ -53,7 +53,7 @@ function calmerLater(plan: Plan, rec: Evaluation): string {
   if (calm.worst >= rec.worst || calm.offset <= rec.offset) return '';
   const wait = duration((calm.departMs - plan.createdMs) / 1000);
   const trip = duration(plan.journeys[rec.journeyIndex]!.totalS);
-  return ` Leaving at ${clock(calm.departMs, plan.createdMs)} makes it ${levelWord(calm.worst)}, but that’s a ${wait} wait for a ${trip} trip.`;
+  return ` Leaving ${clockAt(calm.departMs, plan.createdMs)} makes it ${levelWord(calm.worst)}, but that’s a ${wait} wait for a ${trip} trip.`;
 }
 
 /** "18 km in", or "from the start" when it begins at the door. */
@@ -102,7 +102,7 @@ export function verdictFor(plan: Plan, units: UnitSystem): Verdict {
         s.first.checkpoint.km,
         units,
         'from ',
-      )}, around ${clock(s.first.etaMs, plan.createdMs)}.${
+      )}, around ${clockLater(s.first.etaMs, plan.createdMs)}.${
         rec.worst >= 2 ? ` Waiting up to ${window} h doesn’t improve on this.` : calmerLater(plan, rec)
       }`,
     };
@@ -112,7 +112,7 @@ export function verdictFor(plan: Plan, units: UnitSystem): Verdict {
   const wait = duration((rec.departMs - plan.createdMs) / 1000);
   return {
     tone: 'wait',
-    headline: `Leave ${clock(rec.departMs, plan.createdMs)}`,
+    headline: `Leave ${clockAt(rec.departMs, plan.createdMs)}`,
     detail: `${
       s
         ? `Leaving now meets ${levelWord(now.worst)} ${s.factor} ${into(s.first.checkpoint.km, units)}. Waiting ${wait} brings the worst down to ${levelWord(rec.worst)}.`
@@ -125,10 +125,10 @@ export function verdictFor(plan: Plan, units: UnitSystem): Verdict {
 function deadlineVerdict(plan: Plan, rec: Evaluation, units: UnitSystem): Verdict {
   const deadline = plan.deadlineMs!;
   const now = plan.createdMs;
-  const by = clock(deadline, now);
+  const by = clockLater(deadline, now);
   const s = worstStretch(rec);
   const road = s
-    ? ` Expect ${distance(s.km, units)} of ${levelWord(rec.worst)} ${s.factor} ${into(s.first.checkpoint.km, units, 'from ')}, around ${clock(s.first.etaMs, now)}.`
+    ? ` Expect ${distance(s.km, units)} of ${levelWord(rec.worst)} ${s.factor} ${into(s.first.checkpoint.km, units, 'from ')}, around ${clockLater(s.first.etaMs, now)}.`
     : ' Low risk the whole way at the times you’ll be there.';
 
   if (rec.arriveMs > deadline) {
@@ -136,7 +136,7 @@ function deadlineVerdict(plan: Plan, rec: Evaluation, units: UnitSystem): Verdic
     return {
       tone: 'hold',
       headline: `You can’t make ${by}`,
-      detail: `Leaving now, the soonest you’d arrive is about ${clock(soonest, now)}.${road}`,
+      detail: `Leaving now, the soonest you’d arrive is about ${clockLater(soonest, now)}.${road}`,
     };
   }
 
@@ -145,7 +145,7 @@ function deadlineVerdict(plan: Plan, rec: Evaluation, units: UnitSystem): Verdic
   const open = recommend(plan.evaluations, plan.journeys);
   const free = plan.evaluations[open.journeyIndex]![open.offset]!;
   const calmerLater = free.worst < rec.worst && free.arriveMs > deadline
-    ? ` A calmer window opens at ${clock(free.departMs, now)}, but it gets in after ${by}.`
+    ? ` A calmer window opens ${clockAt(free.departMs, now)}, but it gets in after ${by}.`
     : '';
   if (rec.worst === 4) {
     return {
@@ -159,7 +159,7 @@ function deadlineVerdict(plan: Plan, rec: Evaluation, units: UnitSystem): Verdic
   else if (rec.worst === 0) tone = 'go';
   return {
     tone,
-    headline: rec.offset === 0 ? `Leave now to arrive by ${by}` : `Leave by ${clock(rec.departMs, now)}`,
-    detail: `You’d arrive about ${clock(rec.arriveMs, now)}, ${spare} before ${by}.${road}${calmerLater}`,
+    headline: rec.offset === 0 ? `Leave now to arrive by ${by}` : `Leave by ${clockLater(rec.departMs, now)}`,
+    detail: `You’d arrive about ${clockLater(rec.arriveMs, now)}, ${spare} before ${by}.${road}${calmerLater}`,
   };
 }

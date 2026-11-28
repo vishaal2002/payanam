@@ -3,7 +3,7 @@
  * these speak for whichever one is selected, so scrubbing to a rough hour stops saying "Clear to drive
  * now". They reuse the verdict's words, and every clause comes from a number in the evaluation.
  */
-import { clock, clockParts, distance, duration, type UnitSystem } from '../lib/format';
+import { clockAt, clockLater, clockParts, distance, duration, type UnitSystem } from '../lib/format';
 import type { Journey } from './journey';
 import type { RiskLevel } from './modes';
 import { PASS_BY_ID } from './passes';
@@ -119,7 +119,7 @@ export function boardLine(plan: Plan, e: Evaluation, units: UnitSystem): string 
 function roadSentence(plan: Plan, e: Evaluation, units: UnitSystem): string {
   const s = worstStretch(e);
   const road = s
-    ? `Expect ${distance(s.km, units)} of ${levelWord(e.worst)} ${s.factor} ${into(s.first.checkpoint.km, units, 'from ')}, around ${clock(s.first.etaMs, plan.createdMs)}.`
+    ? `Expect ${distance(s.km, units)} of ${levelWord(e.worst)} ${s.factor} ${into(s.first.checkpoint.km, units, 'from ')}, around ${clockLater(s.first.etaMs, plan.createdMs)}.`
     : 'Low risk the whole way at the times you’ll be there.';
   return e.unknownKm > 0.5 ? `${road} ${cap(distance(e.unknownKm, units))} of it has no forecast yet.` : road;
 }
@@ -163,11 +163,11 @@ export function verdictAt(plan: Plan, e: Evaluation, units: UnitSystem): Selecte
   const road = roadSentence(plan, e, units);
 
   if (plan.deadlineMs !== null && !arrivesInTime(plan, e)) {
-    const by = clock(plan.deadlineMs, now);
+    const by = clockLater(plan.deadlineMs, now);
     return {
       tone: 'hold',
       headline: `Too late for ${by}`,
-      detail: `Leaving ${when}, you’d arrive about ${clock(e.arriveMs, now)}, after ${by}. ${road}`,
+      detail: `Leaving ${when}, you’d arrive about ${clockLater(e.arriveMs, now)}, after ${by}. ${road}`,
       boardLine: line,
       offBest,
     };
@@ -281,5 +281,5 @@ export function pauseLine(advice: PauseAdvice, plan: Plan, units: UnitSystem): s
     where = `Take a ${length} break near the ${distance(at.km, units)} mark${at.road ? ` on ${at.road}` : ''}.`;
   }
   const saving = waitAtHome ? `, ${duration((waitAtHome.arriveMs - paused.arriveMs) / 1000)} sooner than waiting at home` : '';
-  return `${leave} ${where} The worst you’d meet drops from ${levelWord(base.worst)} to ${levelWord(paused.worst)}, and you arrive at ${clock(paused.arriveMs, now)}${saving}.`;
+  return `${leave} ${where} The worst you’d meet drops from ${levelWord(base.worst)} to ${levelWord(paused.worst)}, and you arrive ${clockAt(paused.arriveMs, now)}${saving}.`;
 }

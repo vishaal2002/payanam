@@ -588,8 +588,9 @@ export default function App() {
                 header={sheetHeader}
               >
                 <div className="mx-auto w-full max-w-[720px]">
-                  <div className="flex min-h-11 items-center px-4 pb-2 sm:px-5">{brand}</div>
                   <div className="space-y-5 px-4 pb-2 pt-1 sm:px-5">{planBody}</div>
+                  {/* The mark signs off the sheet: up top it would sit between the answer and the trip. */}
+                  <div className="flex min-h-11 items-center px-4 pt-4 sm:px-5">{brand}</div>
                   {footer}
                 </div>
               </MobileSheet>

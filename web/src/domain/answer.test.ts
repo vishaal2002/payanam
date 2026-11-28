@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RawRoute } from '../api/routing';
-import { clock, clockParts, duration } from '../lib/format';
+import { clockLater, clockParts, duration } from '../lib/format';
 import type { HourConditions, PointForecast } from '../weather/types';
 import { boardLine, pauseLine, routeName, verdictAt, wayOut, worstRun } from './answer';
 import { buildJourney, type Journey } from './journey';
@@ -86,7 +86,7 @@ describe('the verdict follows the selected departure', () => {
     const late = plan.evaluations[0]![10]!;
     const v = verdictAt(plan, late, 'metric');
     expect(v.tone).toBe('hold');
-    expect(v.headline).toBe(`Too late for ${clock(by, nowMs)}`);
+    expect(v.headline).toBe(`Too late for ${clockLater(by, nowMs)}`);
   });
 });
 

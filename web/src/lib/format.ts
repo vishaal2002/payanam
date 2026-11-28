@@ -67,6 +67,24 @@ export function clock(ms: number, nowMs = Date.now()): string {
   return `${dayFmt.format(ms)} ${t}`;
 }
 
+/** A time inside a sentence that says when you do something: "at 6:30", "tomorrow at 6:30", "on Sat at 6:30". */
+export function clockAt(ms: number, nowMs = Date.now()): string {
+  const diff = dayDiff(ms, nowMs);
+  const t = timeFmt.format(ms);
+  if (diff === 0) return `at ${t}`;
+  if (diff === 1) return `tomorrow at ${t}`;
+  return `on ${dayFmt.format(ms)} at ${t}`;
+}
+
+/** A time inside a sentence, time first: "8:25", "8:25 tomorrow", "8:25 on Sat". `clock` is for labels. */
+export function clockLater(ms: number, nowMs = Date.now()): string {
+  const diff = dayDiff(ms, nowMs);
+  const t = timeFmt.format(ms);
+  if (diff === 0) return t;
+  if (diff === 1) return `${t} tomorrow`;
+  return `${t} on ${dayFmt.format(ms)}`;
+}
+
 /** A clock time split for display type: { main: '6:30', period: 'AM' } (period empty on 24-hour locales). */
 export function clockHero(ms: number): { main: string; period: string } {
   const parts = timeFmt.formatToParts(ms);

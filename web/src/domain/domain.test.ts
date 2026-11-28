@@ -12,7 +12,7 @@ import { bordersFrom, buildStory, classify, elapsedAtKm, pickPlaces } from './st
 import { longestGap, supplyFor, type TimedStop } from './supply';
 import { bearingGap, isSunGlare, sunEventBetween, sunPosition } from './sun';
 import { verdictFor } from './verdict';
-import { clock } from '../lib/format';
+import { clockAt, clockLater } from '../lib/format';
 import { assignForecastPoints, buildPlan, forecastGridFor, marginScore, significantWorst } from './window';
 
 const MPH = 1.609344;
@@ -479,8 +479,8 @@ describe('arrive by, in words', () => {
   it('says the deadline is what keeps you in the storm, not that every hour is no-go', () => {
     const by = Date.UTC(2026, 10, 7, 11, 0);
     const v = verdictFor(planBy(by), 'metric');
-    expect(v.headline).toBe(`No safe way to make ${clock(by, nowMs)}`);
-    expect(v.detail).toContain(`A calmer window opens at ${clock(Date.UTC(2026, 10, 7, 12, 0), nowMs)}, but it gets in after ${clock(by, nowMs)}`);
+    expect(v.headline).toBe(`No safe way to make ${clockLater(by, nowMs)}`);
+    expect(v.detail).toContain(`A calmer window opens ${clockAt(Date.UTC(2026, 10, 7, 12, 0), nowMs)}, but it gets in after ${clockLater(by, nowMs)}`);
   });
 
   it('names the latest calm departure that still arrives with time to spare', () => {
@@ -492,7 +492,7 @@ describe('arrive by, in words', () => {
     expect(rec.worst).toBe(0);
     // 2.5 h drive: the last calm departure with 15 min spare leaves at 15:00.
     expect(rec.departMs).toBe(Date.UTC(2026, 10, 7, 15, 0));
-    expect(v.headline).toBe(`Leave by ${clock(rec.departMs, nowMs)}`);
-    expect(v.detail).toContain(`before ${clock(by, nowMs)}`);
+    expect(v.headline).toBe(`Leave by ${clockLater(rec.departMs, nowMs)}`);
+    expect(v.detail).toContain(`before ${clockLater(by, nowMs)}`);
   });
 });

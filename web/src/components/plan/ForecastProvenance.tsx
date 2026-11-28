@@ -1,7 +1,7 @@
 import { ArrowClockwiseIcon, ClockCountdownIcon } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 import type { Plan } from '../../domain/window';
-import { clock, duration } from '../../lib/format';
+import { clock, clockLater, duration } from '../../lib/format';
 import type { ForecastSource } from '../../weather/types';
 import { sfx } from '../../sound';
 
@@ -46,7 +46,7 @@ export function ForecastProvenance({ plan, onRefresh }: Readonly<{ plan: Plan; o
   const missing = [...new Set(list.flatMap((s) => s.missing))];
   const notes = [
     issued.length > 0 ? `Model updated ${clock(Math.min(...issued), now)}.` : null,
-    coarseFrom.length > 0 ? `From ${clock(Math.min(...coarseFrom), now)} the source steps every 6 hours, spread across each hour.` : null,
+    coarseFrom.length > 0 ? `From ${clockLater(Math.min(...coarseFrom), now)} the source steps every 6 hours, spread across each hour.` : null,
     missing.length > 0 ? `This source has ${missing.map((m) => MISSING_TEXT[m]).join('; ')}.` : null,
   ].filter((n): n is string => n !== null);
 

@@ -4,7 +4,7 @@ import type { PlacePhoto } from '../../api/photos';
 import { RISK_LEVELS } from '../../domain/modes';
 import type { PauseAdvice } from '../../domain/pause';
 import type { Evaluation, Plan } from '../../domain/window';
-import { clock, clockParts, distance, duration, type UnitSystem } from '../../lib/format';
+import { clock, clockAt, clockLater, clockParts, distance, duration, type UnitSystem } from '../../lib/format';
 import { EASE } from '../../lib/motion';
 import { riskVar } from '../../lib/riskStyle';
 import { sfx } from '../../sound';
@@ -137,7 +137,7 @@ export function PauseCard({ advice, plan, units, destination, photo, onFocus, sh
             endMs: paused.arriveMs,
             details: [
               `${leave}. Break ${place ? `at ${place.title}` : where} ${range(startMs, endMs, now)}.`,
-              `Arrive about ${clock(paused.arriveMs, now)}.`,
+              `Arrive about ${clockLater(paused.arriveMs, now)}.`,
             ],
           }}
         />
@@ -206,7 +206,7 @@ function Ribbons({ base, paused, startMs, endMs, now }: Readonly<{ base: Evaluat
     <div
       className="mt-4 space-y-3"
       role="img"
-      aria-label={`Straight through, the worst you'd meet is ${RISK_LEVELS[base.worst].toLowerCase()} and you'd arrive at ${clock(base.arriveMs, now)}. With the break, the worst is ${RISK_LEVELS[paused.worst].toLowerCase()} and you'd arrive at ${clock(paused.arriveMs, now)}.`}
+      aria-label={`Straight through, the worst you'd meet is ${RISK_LEVELS[base.worst].toLowerCase()} and you'd arrive ${clockAt(base.arriveMs, now)}. With the break, the worst is ${RISK_LEVELS[paused.worst].toLowerCase()} and you'd arrive at ${clock(paused.arriveMs, now)}.`}
     >
       {row(base, 'Straight through', false)}
       {row(paused, 'With the break', true)}
