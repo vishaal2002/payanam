@@ -215,7 +215,7 @@ export function RoadStrip(p: Readonly<RoadStripProps>) {
         </button>
       </div>
 
-      <div role="group" aria-label="Colour the road and the map by" className="rail -mx-1 mt-3 flex gap-1.5 overflow-x-auto px-1 py-0.5">
+      <div role="group" aria-label="Colour the road and the map by" className="rail -mx-1 mt-3 flex gap-1 overflow-x-auto px-1 py-0.5">
         {LENSES.map((l) => {
           const on = l.id === p.lens;
           return (
@@ -227,7 +227,7 @@ export function RoadStrip(p: Readonly<RoadStripProps>) {
                 sfx.tap();
                 p.onLens(l.id);
               }}
-              className={`press relative inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium ${
+              className={`press relative inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[13px] font-medium ${
                 on ? 'text-bg' : 'text-ink-2 shadow-[inset_0_0_0_1px_var(--line)] hover:text-ink'
               }`}
             >
@@ -344,7 +344,15 @@ function useReadingLine(
       if (busy) return;
       const top = scroller ? scroller.getBoundingClientRect().top : 0;
       const h = scroller ? scroller.clientHeight : window.innerHeight;
-      const y = top + h * READING_LINE - (el.getBoundingClientRect().top + PAD_TOP);
+      const stripTop = el.getBoundingClientRect().top + PAD_TOP;
+      const line = top + h * READING_LINE;
+      // Near the end of the page the last rows can't scroll up to the line, so over the last stretch
+      // of scrolling the line walks down to meet them, reaching the arrival as the page stops.
+      const left = scroller
+        ? scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop
+        : document.documentElement.scrollHeight - window.innerHeight - window.scrollY;
+      const short = stripTop + l.height - line - 2 * Math.max(0, left);
+      const y = line + Math.max(0, short) - stripTop;
       const km = y < 0 || y > l.height ? null : Math.round(kmAtY(l, y) * 10) / 10;
       if (km === last) return;
       last = km;
@@ -506,7 +514,7 @@ function SlowNote() {
 function Playhead({ y }: Readonly<{ y: number }>) {
   return (
     <div className="pointer-events-none absolute inset-x-0 z-10 transition-[top] duration-150 ease-out" style={{ top: y }} aria-hidden>
-      <div className="absolute h-px bg-brand/70" style={{ left: CLOCK_W - 4, right: 0 }} />
+      <div className="absolute h-px bg-brand/70" style={{ left: CLOCK_W - 4, width: COLS_W + RAIL_X + 8 }} />
       <span className="absolute -translate-y-1/2" style={{ left: CLOCK_W + COLS_W + RAIL_X - 4 }}>
         <span className="block size-2 rounded-full bg-brand shadow-[0_0_0_2px_var(--panel)]" />
       </span>

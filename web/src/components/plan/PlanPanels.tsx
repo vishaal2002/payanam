@@ -173,10 +173,8 @@ export default function PlanPanels(p: Readonly<PlanPanelsProps>) {
         {seasonMatters && season}
         {!p.docked && (
           <Layer id="when">
-            <h2 className="title plan-title text-ink">
-              When <em>to leave</em>
-            </h2>
-            <div className="mt-3 space-y-4">
+            {/* The departure strip carries its own "When to leave" title. */}
+            <div className="space-y-4">
               <DepartureStrip plan={plan} journeyIndex={journeyIndex} offset={p.offset} onOffset={p.onOffset} />
               {p.inlineChart && <div className="h-[300px]">{p.inlineChart}</div>}
               <RouteList plan={plan} offset={p.offset} journeyIndex={journeyIndex} onSelect={p.onSelectJourney} units={units} />

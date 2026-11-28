@@ -27,17 +27,23 @@ interface PauseCardProps {
   onShow: (advice: PauseAdvice | null) => void;
 }
 
-/** "6:30", "tomorrow 6:30", "Sat 6:30": a time inside a sentence. */
-function timeIn(ms: number, nowMs: number): string {
-  const { time, day } = clockParts(ms, nowMs);
-  if (day === 'Today') return time;
-  return day === 'Tomorrow' ? `tomorrow ${time}` : `${day} ${time}`;
+/** "", "tomorrow ", "on Sat ": the day in front of a time in a sentence. */
+function dayIn(ms: number, nowMs: number): string {
+  const { day } = clockParts(ms, nowMs);
+  if (day === 'Today') return '';
+  return day === 'Tomorrow' ? 'tomorrow ' : `on ${day} `;
 }
 
-/** "from 7:03 to 7:33", the day said once. */
+/** "at 6:30", "tomorrow at 6:30", "on Sat at 6:30". */
+function timeIn(ms: number, nowMs: number): string {
+  return `${dayIn(ms, nowMs)}at ${clockParts(ms, nowMs).time}`;
+}
+
+/** "tomorrow from 7:03 to 7:33", the day said once. */
 function range(a: number, b: number, nowMs: number): string {
   const same = clockParts(a, nowMs).day === clockParts(b, nowMs).day;
-  return `from ${timeIn(a, nowMs)} to ${same ? clockParts(b, nowMs).time : timeIn(b, nowMs)}`;
+  const end = same ? clockParts(b, nowMs).time : `${dayIn(b, nowMs)}${clockParts(b, nowMs).time}`;
+  return `${dayIn(a, nowMs)}from ${clockParts(a, nowMs).time} to ${end}`;
 }
 
 const STOP_WORD: Record<string, string> = { fuel: 'fuel stop', ev: 'charging point', food: 'place to eat', toilets: 'toilets' };
@@ -104,7 +110,7 @@ export function PauseCard({ advice, plan, units, destination, photo, onFocus, sh
         <b className="font-semibold" style={{ color: `var(--risk-${paused.worst}-ink)` }}>
           {RISK_LEVELS[paused.worst].toLowerCase()}
         </b>
-        , and you reach {destination || 'your destination'} at {timeIn(paused.arriveMs, now)}
+        , and you reach {destination || 'your destination'} {timeIn(paused.arriveMs, now)}
         {saving ? `, ${saving} sooner than waiting at home.` : '. No later departure in the window is this calm.'}
       </p>
 
