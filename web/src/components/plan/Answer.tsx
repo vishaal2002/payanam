@@ -13,7 +13,7 @@ import {
   type Icon,
 } from '@phosphor-icons/react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { wayOut, type SelectedVerdict, type WayOut } from '../../domain/answer';
 import { RISK_LEVELS } from '../../domain/modes';
 import type { PauseAdvice } from '../../domain/pause';
@@ -82,7 +82,6 @@ function at(ms: number, nowMs: number): string {
  */
 export function Answer(p: Readonly<AnswerProps>) {
   const { plan, evaluation: e, verdict, units, trip, reach } = p;
-  const id = useId();
   const reduce = useReducedMotion();
   const now = plan.createdMs;
   const unreachable = Boolean(reach?.sentence);
@@ -125,7 +124,7 @@ export function Answer(p: Readonly<AnswerProps>) {
   const calendarSecondary = event && !unreachable && verdict.tone !== 'hold' && !(verdict.tone === 'wait' && !verdict.offBest);
 
   return (
-    <section aria-labelledby={`${id}-headline`} className="relative isolate rounded-[24px] bg-raised p-5 shadow-[inset_0_0_0_1px_var(--line-2),0_24px_48px_-32px_rgb(var(--shadow)/0.55)]">
+    <section aria-label={headline} className="relative isolate rounded-[24px] bg-raised p-5 shadow-[inset_0_0_0_1px_var(--line-2),0_24px_48px_-32px_rgb(var(--shadow)/0.55)]">
       <p role="status" className="sr-only">
         {announce}
       </p>
@@ -147,7 +146,7 @@ export function Answer(p: Readonly<AnswerProps>) {
       </p>
 
       <Crossfade k={headline} reduce={Boolean(reduce)}>
-        <h2 id={`${id}-headline`} className="display mt-2 text-[clamp(30px,8.6vw,40px)] leading-[1.04] text-ink">
+        <h2 className="display mt-2 text-[clamp(30px,8.6vw,40px)] leading-[1.04] text-ink">
           {headline}
         </h2>
       </Crossfade>

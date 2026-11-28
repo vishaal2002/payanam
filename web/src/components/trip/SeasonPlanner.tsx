@@ -246,7 +246,7 @@ function MonthDetail({
               onClick={() => onFocus(focus)}
               onMouseEnter={() => onFocus(focus)}
               onMouseLeave={() => onFocus(null)}
-              className="press mt-2 inline-flex min-h-8 items-center gap-1.5 rounded-full bg-raised px-3 text-[12px] font-medium text-ink shadow-[inset_0_0_0_1px_var(--line-2)] hover:text-brand"
+              className="press mt-2 inline-flex min-h-11 items-center gap-1.5 rounded-full bg-raised px-3.5 text-[13px] font-medium text-ink shadow-[inset_0_0_0_1px_var(--line-2)] hover:text-brand"
             >
               <MapPinIcon size={13} weight="bold" aria-hidden />
               Hardest {placeText(w, totalKm, units)}

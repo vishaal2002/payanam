@@ -1,6 +1,6 @@
 import { motion, useReducedMotion, type Variants } from 'motion/react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { PhotoPlace } from '../../api/photos';
+import type { PhotoPlace, PlacePhoto } from '../../api/photos';
 import { verdictAt } from '../../domain/answer';
 import { bestMonthsText, roadTraits } from '../../domain/fingerprint';
 import type { Lens } from '../../domain/lenses';
@@ -74,6 +74,7 @@ export interface PlanPanelsProps {
 }
 
 type SectionId = 'answer' | 'when' | 'road' | 'season';
+const NO_PHOTOS: ReadonlyMap<string, PlacePhoto> = new Map();
 const LABEL: Record<SectionId, string> = { answer: 'Answer', when: 'When', road: 'Road', season: 'Season' };
 
 /** Layers arrive once per plan, gently: opacity and 8 px. */
@@ -107,7 +108,7 @@ export default function PlanPanels(p: Readonly<PlanPanelsProps>) {
     [places],
   );
   const photosState = usePhotos(photoPlaces, Boolean(storyReady));
-  const photos = useMemo(() => (photosState.status === 'ready' ? photosState.photos : new Map()), [photosState]);
+  const photos = photosState.status === 'ready' ? photosState.photos : NO_PHOTOS;
 
   const shown = p.shownBreak ? p.shownBreak.paused : evaluation;
   const crossings = p.rivers.status === 'ready' ? p.rivers.crossings : null;
@@ -264,16 +265,14 @@ function useRoadMemory(p: Readonly<PlanPanelsProps>, journey: Plan['journeys'][n
     () => (trip && stops.status === 'ready' ? supplyFor(plan, recAt, stops.stops, trip.mode, trip.evRangeKm ?? null) : null),
     [plan, recAt, stops, trip],
   );
+  // Plain values first: the loading states are fresh objects on every render, the counts aren't.
+  const riverCount = rivers.status === 'ready' ? rivers.crossings.length : null;
+  const borderCount = story.status === 'ready' ? story.borders.length : null;
+  const bestMonths = season.status === 'ready' && season.journeyId === journey.id ? bestMonthsText(season.outlook) : null;
+  const gapKm = recSupply ? (recSupply.gap ? recSupply.gap.toKm - recSupply.gap.fromKm : 0) : null;
   const traits = useMemo(
-    () =>
-      roadTraits(journey, {
-        evaluation: recAt,
-        rivers: rivers.status === 'ready' ? rivers.crossings.length : null,
-        borders: story.status === 'ready' ? story.borders.length : null,
-        bestMonths: season.status === 'ready' && season.journeyId === journey.id ? bestMonthsText(season.outlook) : null,
-        supplyGapKm: recSupply ? (recSupply.gap ? recSupply.gap.toKm - recSupply.gap.fromKm : 0) : null,
-      }),
-    [journey, recAt, rivers, story, season, recSupply],
+    () => roadTraits(journey, { evaluation: recAt, rivers: riverCount, borders: borderCount, bestMonths, supplyGapKm: gapKm }),
+    [journey, recAt, riverCount, borderCount, bestMonths, gapKm],
   );
   const best = plan.recommended.journeyIndex;
   useEffect(() => {
