@@ -716,3 +716,9 @@ body::after {
     bottom: auto;
   }
 }
+
+/* plan */
+/* Layer titles in the plan are a step larger than other section titles (DESIGN §4: 22 px). */
+.title.plan-title {
+  font-size: 22px;
+}

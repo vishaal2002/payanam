@@ -1,19 +1,25 @@
-import { CheckIcon, CloudArrowDownIcon, LinkSimpleIcon, PencilSimpleIcon } from '@phosphor-icons/react';
+import { ArrowRightIcon, CheckIcon, CloudArrowDownIcon, LinkSimpleIcon, PencilSimpleIcon } from '@phosphor-icons/react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { useState } from 'react';
+import { useId, useMemo, useState } from 'react';
+import { roadTraits, traitsLegend, type RoadTraits } from '../../domain/fingerprint';
 import { MODES } from '../../domain/modes';
 import type { Plan } from '../../domain/window';
+import { useDestinationPhoto } from '../../hooks/useDestinationPhoto';
 import { clock, distance, duration, type UnitSystem } from '../../lib/format';
+import { tripKey } from '../../lib/lastSeen';
 import { JOURNEY_SURFACE } from '../../lib/layout';
 import { MODE_ICON } from '../../lib/modeIcons';
-import { SPRING } from '../../lib/motion';
+import { EASE, SPRING } from '../../lib/motion';
 import type { TripRequest } from '../../lib/trip';
 import { sfx } from '../../sound';
-
+import { Kolam } from '../brand/Kolam';
+import { Photo } from '../ui/Photo';
+import { useRoadTraits } from './roadMemory';
 
 /**
- * The trip, as one object: the two ends joined by the road, how you travel, and what you can do
- * with it. It shares a layout id with the hero's composer, so the search becomes the journey.
+ * The trip, as one object: a photo of where you're going (when Wikimedia has an honest one), the
+ * two ends, how you travel and how far, the road's kolam, and what you can do with it. It shares a
+ * layout id with the hero's composer, so the search becomes the journey.
  */
 interface JourneyHeaderProps {
   trip: TripRequest;
@@ -26,78 +32,143 @@ interface JourneyHeaderProps {
   savedMs?: number;
 }
 
+const CONTROL =
+  'press inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-medium text-ink-2 shadow-[inset_0_0_0_1px_var(--line)] hover:bg-raised hover:text-ink disabled:opacity-80';
+
+/** The banner's frame: Wikivoyage banners are about 7:1, too thin for a panel; portraits too tall. */
+const bannerRatio = (w: number, h: number) => Math.min(3.4, Math.max(2.4, w / h));
+
 export function JourneyHeader({ trip, plan, units, onEdit, onSaveOffline, savedMs }: Readonly<JourneyHeaderProps>) {
   const reduce = useReducedMotion();
   const Icon = MODE_ICON[trip.mode];
+  const best = plan ? plan.journeys[plan.recommended.journeyIndex]! : null;
   const fastest = plan ? plan.journeys.reduce((a, b) => (b.totalS < a.totalS ? b : a)) : null;
+  const shown = best ?? fastest;
+  const photo = useDestinationPhoto({ name: trip.to.name, lat: trip.to.lat, lng: trip.to.lng, region: trip.to.detail || undefined });
+  const banner = photo.status === 'ready' ? photo.photo : null;
+
+  const key = tripKey(trip);
+  const published = useRoadTraits(key);
+  const traits = useMemo(() => published ?? (best ? roadTraits(best) : null), [published, best]);
+  const legend = traits ? traitsLegend(traits, units) : null;
+
+  const extras = [
+    trip.via?.length ? `Via ${trip.via.map((v) => v.name).join(', ')}` : null,
+    trip.evRangeKm ? `Electric, ${distance(trip.evRangeKm, units)} range` : null,
+    plan?.deadlineMs ? `Arrive by ${clock(plan.deadlineMs, plan.createdMs)}` : null,
+  ].filter(Boolean);
 
   return (
-    <motion.div layoutId={JOURNEY_SURFACE} transition={SPRING.travel} className="tile rounded-[20px] p-1.5">
+    <motion.div layoutId={JOURNEY_SURFACE} transition={SPRING.travel}>
+      <h1 id="plan-title" tabIndex={-1} className="sr-only">
+        {trip.from.name} to {trip.to.name}
+      </h1>
+      <AnimatePresence initial={false}>
+        {banner && (
+          <motion.div
+            key={banner.file}
+            initial={reduce ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.5, ease: EASE.glide }}
+            className="relative -mx-4 -mt-1 mb-1 sm:-mx-5"
+          >
+            <Photo
+              info={banner}
+              sizes="(min-width: 1024px) 420px, (min-width: 768px) 720px, 100vw"
+              ratio={bannerRatio(banner.width, banner.height)}
+              priority
+              fade
+              units={units}
+              alt={`${trip.to.name}${banner.kind === 'near' ? ', nearby' : ''}`}
+              className="[&>div]:rounded-none"
+            />
+            {/* A firmer foot, so the names set over it read on any photo. */}
+            <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-b from-transparent to-panel" />
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       <motion.div
         initial={reduce ? false : { opacity: 0, y: 6 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ ...SPRING.settle, delay: reduce ? 0 : 0.22 }}
+        transition={{ ...SPRING.settle, delay: reduce ? 0 : 0.18 }}
+        className={banner ? 'relative -mt-8' : ''}
       >
-        <div className="flex items-stretch gap-3 rounded-[15px] bg-sunken/60 py-2.5 pl-3 pr-2">
-          {/* The road between the two ends. */}
-          <div className="flex flex-col items-center py-1.5" aria-hidden>
-            <span className="size-[10px] rounded-full border-[2.5px] border-ink bg-raised" />
-            <span className="my-1 w-px flex-1 border-l border-dashed border-ink-3/70" />
-            <span className="h-[12px] w-[9px] rounded-t-[5px] rounded-b-[1.5px] bg-[linear-gradient(var(--milestone)_0_45%,var(--raised)_45%)] shadow-[inset_0_0_0_1.5px_var(--ink)]" />
-          </div>
-          <div className="min-w-0 flex-1 space-y-2.5 py-0.5">
-            <div className="min-w-0">
-              <div className="truncate text-[14.5px] font-semibold leading-tight tracking-[-0.01em] text-ink">{trip.from.name}</div>
-              {trip.from.detail && <div className="truncate text-[11.5px] text-ink-3">{trip.from.detail}</div>}
-            </div>
-            {!!trip.via?.length && (
-              <div className="truncate text-[11.5px] text-ink-3">via {trip.via.map((v) => v.name).join(', ')}</div>
-            )}
-            <div className="min-w-0">
-              <div className="truncate text-[14.5px] font-semibold leading-tight tracking-[-0.01em] text-ink">{trip.to.name}</div>
-              {trip.to.detail && <div className="truncate text-[11.5px] text-ink-3">{trip.to.detail}</div>}
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onEdit}
-            className="press inline-flex min-h-11 items-center gap-1.5 self-center rounded-full px-3.5 text-[12.5px] font-medium text-ink-2 shadow-[inset_0_0_0_1px_var(--line)] hover:bg-raised hover:text-ink"
-          >
-            <PencilSimpleIcon size={13} weight="bold" /> Edit
-          </button>
-        </div>
-        <div className="flex items-center justify-between gap-2 px-2.5 pb-1 pt-2">
-          <span className="inline-flex min-w-0 items-center gap-2 text-[12px] text-ink-2">
-            <Icon size={15} weight="fill" className="shrink-0 text-ink" aria-hidden />
-            <span className="font-medium">{MODES[trip.mode].label}</span>
-            {fastest && (
-              <span className="truncate font-mono text-[11px] tnum text-ink-3">
-                {distance(fastest.distanceKm, units)} · {duration(fastest.totalS)}
-              </span>
-            )}
-          </span>
-          <span className="flex shrink-0 items-center gap-1">
-            {onSaveOffline && !savedMs && <SaveOffline onSave={onSaveOffline} />}
-            <ShareLink />
-          </span>
-        </div>
-        {(trip.evRangeKm || plan?.deadlineMs) && (
-          <p className="px-2.5 pb-1.5 text-[11.5px] text-ink-3">
-            {[
-              trip.evRangeKm ? `Electric, ${distance(trip.evRangeKm, units)} range` : null,
-              plan?.deadlineMs ? `Arrive by ${clock(plan.deadlineMs, plan.createdMs)}` : null,
-            ]
-              .filter(Boolean)
-              .join(' · ')}
+        {/* From and to, joined by the road. */}
+        <p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5" aria-hidden>
+          <span className="display text-[24px] leading-tight text-ink">{trip.from.name}</span>
+          <ArrowRightIcon size={16} weight="bold" className="shrink-0 self-center text-ink-3" />
+          <span className="display text-[24px] leading-tight text-ink">{trip.to.name}</span>
+        </p>
+        {(trip.from.detail || trip.to.detail) && (
+          <p className="mt-0.5 text-[13px] text-ink-3">
+            {[trip.from.detail, trip.to.detail].filter(Boolean).join(' to ')}
           </p>
         )}
+
+        {/* Mode, distance, time: wraps onto a second line rather than cutting anything off. */}
+        <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-ink-2">
+          <span className="inline-flex items-center gap-1.5 font-medium text-ink">
+            <Icon size={15} weight="fill" aria-hidden />
+            {MODES[trip.mode].label}
+          </span>
+          {shown && (
+            <span className="font-mono tnum">
+              {distance(shown.distanceKm, units)} · {duration(shown.totalS)}
+            </span>
+          )}
+          {extras.length > 0 && <span className="basis-full">{extras.join(' · ')}</span>}
+        </p>
+
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          {traits && legend && <RoadMark traits={traits} seed={key} legend={legend} />}
+          <span className="ml-auto flex flex-wrap items-center justify-end gap-2">
+            <button type="button" onClick={onEdit} className={CONTROL}>
+              <PencilSimpleIcon size={13} weight="bold" aria-hidden /> Edit
+            </button>
+            <ShareLink />
+            {onSaveOffline && savedMs === undefined && <SaveOffline onSave={onSaveOffline} />}
+          </span>
+        </div>
+
         {savedMs !== undefined && (
-          <p className="mx-2.5 mb-1.5 mt-1 rounded-[10px] bg-[color-mix(in_srgb,var(--tone-care)_14%,transparent)] px-2.5 py-1.5 text-[11.5px] leading-snug text-ink-2">
+          <p className="mt-3 rounded-[12px] bg-[color-mix(in_srgb,var(--tone-care)_14%,transparent)] px-3 py-2 text-[13px] leading-snug text-ink-2">
             Offline copy saved {clock(savedMs, plan?.createdMs ?? savedMs)}. Departures and weather are as they were then; plan again when you have signal.
           </p>
         )}
       </motion.div>
     </motion.div>
+  );
+}
+
+/** The road's kolam, small. Its legend is its name; hover or tap shows it in words. */
+function RoadMark({ traits, seed, legend }: Readonly<{ traits: RoadTraits; seed: string; legend: string }>) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  return (
+    <span className="group relative inline-flex">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={`${id}-legend`}
+        onClick={() => {
+          sfx.tap();
+          setOpen((o) => !o);
+        }}
+        className="press grid size-11 place-items-center rounded-full shadow-[inset_0_0_0_1px_var(--line-2)] hover:shadow-[inset_0_0_0_1px_var(--line)]"
+      >
+        <Kolam traits={traits} seed={seed} size={36} draw detail={false} title={`This road’s kolam: ${legend}`} />
+      </button>
+      <span
+        id={`${id}-legend`}
+        role="note"
+        className={`pointer-events-none absolute left-0 top-[calc(100%+6px)] z-30 w-max max-w-[min(300px,80vw)] rounded-[12px] bg-ink px-3 py-2 text-[13px] leading-snug text-bg shadow-[0_14px_30px_-14px_rgb(var(--shadow)/0.6)] transition-opacity duration-200 ${
+          open ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+        }`}
+      >
+        {legend}
+      </span>
+    </span>
   );
 }
 
@@ -116,20 +187,9 @@ function ShareLink() {
           /* clipboard blocked: the URL bar still has the link */
         }
       }}
-      className="press inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-medium text-ink-2 hover:bg-line-2/70 hover:text-ink"
+      className={CONTROL}
     >
-      <AnimatePresence mode="popLayout" initial={false}>
-        <motion.span
-          key={copied ? 'y' : 'n'}
-          initial={{ scale: 0.5, opacity: 0 }}
-          animate={{ scale: 1, opacity: 1 }}
-          exit={{ scale: 0.5, opacity: 0 }}
-          transition={SPRING.snap}
-          className="grid place-items-center"
-        >
-          {copied ? <CheckIcon size={13} weight="bold" className="text-risk-0" /> : <LinkSimpleIcon size={14} weight="bold" />}
-        </motion.span>
-      </AnimatePresence>
+      {copied ? <CheckIcon size={13} weight="bold" className="text-risk-0-ink" aria-hidden /> : <LinkSimpleIcon size={14} weight="bold" aria-hidden />}
       <span aria-live="polite">{copied ? 'Link copied' : 'Share'}</span>
     </button>
   );
@@ -149,9 +209,9 @@ function SaveOffline({ onSave }: Readonly<{ onSave: () => Promise<boolean> }>) {
       }}
       disabled={state === 'saved'}
       title="Keep this plan on this device, for when there's no signal"
-      className="press inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium text-ink-2 hover:text-ink disabled:opacity-80"
+      className={CONTROL}
     >
-      {state === 'saved' ? <CheckIcon size={13} weight="bold" className="text-risk-0" /> : <CloudArrowDownIcon size={14} weight="bold" />}
+      {state === 'saved' ? <CheckIcon size={13} weight="bold" className="text-risk-0-ink" aria-hidden /> : <CloudArrowDownIcon size={14} weight="bold" aria-hidden />}
       <span aria-live="polite">{{ idle: 'Offline', saved: 'Saved', failed: 'Not saved' }[state]}</span>
     </button>
   );

@@ -413,7 +413,7 @@ export default function App() {
       )}
 
       {state.status === 'loading' && <PlanLoader state={state} />}
-      {state.status === 'error' && <PlanError state={state} onRetry={() => start(state.trip)} onEdit={edit} />}
+      {state.status === 'error' && <PlanError state={state} onRetry={() => start(state.trip)} onEdit={edit} onSwitchMode={(mode) => start({ ...state.trip, mode })} />}
 
       {plan && verdict && evaluation && (
         <Suspense fallback={<div className="shimmer h-64 rounded-[20px]" />}>
