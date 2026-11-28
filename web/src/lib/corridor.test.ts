@@ -48,7 +48,7 @@ describe('payanam map style', () => {
     expect(tinted.layers[1]!.paint!['line-color']).toBe('#f2f3ef');
     expect(tinted.layers[1]!.paint!['line-width']).toBe(2);
     const edge = tinted.layers[5]!.paint!['line-color'] as unknown[];
-    expect(edge).toContain('#d3ab3c');
+    expect(edge).toContain('#d8cfae');
     // Roads never wear a risk hue: the low-risk green belongs to the route.
     expect(JSON.stringify(tinted)).not.toContain('#1f6b32');
     expect(tinted.layers[3]!.paint!['text-color']).toBe('#101315');
