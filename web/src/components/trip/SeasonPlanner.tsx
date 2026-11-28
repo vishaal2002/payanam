@@ -1,6 +1,6 @@
 import { CaretDownIcon, MapPinIcon } from '@phosphor-icons/react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { bestMonthsText } from '../../domain/fingerprint';
 import { RISK_LEVELS, type RiskLevel } from '../../domain/modes';
 import { MONTHS, placeText, reasonText, seasonSummary, type MonthOutlook } from '../../domain/season';
@@ -41,6 +41,7 @@ export function SeasonPlanner({ plan, evaluation, season, units, onFocus, matter
   const [picked, setPicked] = useState<number | null>(null);
   const [hover, setHover] = useState<number | null>(null);
   const [opened, setOpened] = useState<boolean | null>(null);
+  const slow = useSlow(season.status === 'loading');
   const open = opened ?? matters;
 
   const ready = season.status === 'ready' && season.journeyId === journey.id ? season : null;
@@ -53,7 +54,7 @@ export function SeasonPlanner({ plan, evaluation, season, units, onFocus, matter
 
   let line: string;
   if (season.status === 'error') line = 'NASA POWER didn’t answer, so the months can’t be compared right now. The forecast above is unaffected.';
-  else if (!outlook) line = 'Reading 25 years of climate along your road…';
+  else if (!outlook) line = slow ? 'The climate archive is slow to answer today. Nothing above depends on it; the months appear here if it replies.' : 'Reading 25 years of climate along your road…';
   else if (matters || !months) line = seasonSummary(outlook, journey.distanceKm, units);
   else line = `Usually best ${months} on this road (NASA POWER, 25-year averages).`;
 
@@ -255,4 +256,18 @@ function MonthDetail({
       )}
     </>
   );
+}
+
+/** True once `waiting` has held for 20 s, so a slow source owns up instead of promising forever. */
+function useSlow(waiting: boolean): boolean {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!waiting) return;
+    const t = window.setTimeout(() => setSlow(true), 20_000);
+    return () => {
+      window.clearTimeout(t);
+      setSlow(false);
+    };
+  }, [waiting]);
+  return waiting && slow;
 }

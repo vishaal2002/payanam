@@ -1,7 +1,7 @@
 import { ArrowClockwiseIcon, ArrowRightIcon, CheckIcon, PencilSimpleIcon, WarningCircleIcon } from '@phosphor-icons/react';
 import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion, useTransform, type MotionValue } from 'motion/react';
 import { useEffect, useState } from 'react';
-import { MODE_ORDER, type ModeId } from '../../domain/modes';
+import { MODE_ORDER, MODES, type ModeId } from '../../domain/modes';
 import type { PlanStage, PlanState } from '../../hooks/usePlan';
 import { MODE_ICON } from '../../lib/modeIcons';
 import { EASE, SPRING } from '../../lib/motion';
@@ -203,7 +203,11 @@ export function PlanError({ state, onRetry, onEdit, onSwitchMode }: Readonly<Pla
   const reduce = useReducedMotion();
   const failure = failureOf(state.message);
   const trip = state.trip;
-  const others = failure === 'route' || failure === 'long' ? MODE_ORDER.filter((m) => m !== trip.mode).slice(0, 2) : [];
+  // Only ways that could change the answer: another road network for "no route", a faster one for "too long".
+  const profile = MODES[trip.mode].profile;
+  let others: ModeId[] = [];
+  if (failure === 'route') others = MODE_ORDER.filter((m) => MODES[m].profile !== profile).slice(0, 2);
+  else if (failure === 'long' && profile !== 'car') others = ['car'];
   const switchTo = (m: ModeId) => (onSwitchMode ? onSwitchMode(m) : window.location.assign(tripToSearch({ ...trip, mode: m })));
 
   return (
@@ -223,10 +227,10 @@ export function PlanError({ state, onRetry, onEdit, onSwitchMode }: Readonly<Pla
             <ArrowClockwiseIcon size={14} weight="bold" aria-hidden /> Try again
           </button>
         )}
-        {others.map((m) => {
+        {others.map((m, i) => {
           const Icon = MODE_ICON[m];
           return (
-            <button key={m} type="button" onClick={() => switchTo(m)} className={state.retryable ? QUIET : PRIMARY}>
+            <button key={m} type="button" onClick={() => switchTo(m)} className={state.retryable || i > 0 ? QUIET : PRIMARY}>
               <Icon size={14} weight="fill" aria-hidden /> Try {HOW[m]}
             </button>
           );

@@ -320,8 +320,8 @@ export default function App() {
                     onFocus={onFocus}
                     shownBreak={shownBreak}
                     onShowBreak={onShowBreak}
-                    playheadKm={hoverKm}
-                    onReadingKm={setHoverKm}
+                    playheadKm={null}
+                    onReadingKm={() => {}}
                     onPreview={() => {}}
                     previewing={false}
                     onRefresh={() => {
