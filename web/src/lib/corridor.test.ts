@@ -38,16 +38,19 @@ describe('payanam map style', () => {
       { id: 'highway_major_inner', type: 'line', paint: { 'line-color': '#fff' } },
       { id: 'label_city', type: 'symbol', paint: { 'text-color': '#666', 'text-halo-color': '#fff' }, layout: { 'text-field': ['get', 'name'] } },
       { id: 'highway-shield-non-us', type: 'symbol', layout: { 'text-field': ['get', 'ref'] } },
+      { id: 'highway_motorway_casing', type: 'line', paint: { 'line-color': '#fff' } },
     ],
   };
 
-  it('paints the land sage and the highways in milestone yellow and state green', () => {
+  it('paints the land sage, the roads stone, and national highways with a milestone-yellow edge', () => {
     const tinted = tintStyle(style, 'light');
     expect(tinted.layers[0]!.paint!['background-color']).toBe('#e6e8e3');
-    const motorway = tinted.layers[1]!.paint!['line-color'] as unknown[];
-    expect(motorway).toContain('#c8960a');
-    expect(motorway).toContain('#1f6b32');
+    expect(tinted.layers[1]!.paint!['line-color']).toBe('#f2f3ef');
     expect(tinted.layers[1]!.paint!['line-width']).toBe(2);
+    const edge = tinted.layers[5]!.paint!['line-color'] as unknown[];
+    expect(edge).toContain('#d3ab3c');
+    // Roads never wear a risk hue: the low-risk green belongs to the route.
+    expect(JSON.stringify(tinted)).not.toContain('#1f6b32');
     expect(tinted.layers[3]!.paint!['text-color']).toBe('#101315');
     expect(JSON.stringify(tinted.layers[3]!.layout!['text-field'])).toContain('name:ta');
     expect(JSON.stringify(tinted.layers[4]!.layout!['text-field'])).toContain('ref');

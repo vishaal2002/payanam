@@ -1,6 +1,6 @@
 import L from 'leaflet';
 import { useMotionValue, useReducedMotion } from 'motion/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { sfx } from '../../sound';
 import { MiniAuto } from '../brand/MiniAuto';
@@ -17,6 +17,8 @@ interface RouteAutoProps {
   path: readonly [number, number][];
   /** How long the route takes to draw itself, in seconds: the auto keeps pace with the line. */
   seconds: number;
+  /** Called once it has pulled out of sight, so the playhead can take over. */
+  onDone?: () => void;
 }
 
 /**
@@ -24,13 +26,18 @@ interface RouteAutoProps {
  * destination in step with the line drawing itself, so it looks like the auto drew it. At the end it
  * honks and pulls out of sight. Reduced motion: it doesn't appear.
  */
-export function RouteAuto({ map, path, seconds }: Readonly<RouteAutoProps>) {
+export function RouteAuto({ map, path, seconds, onDone }: Readonly<RouteAutoProps>) {
   const reduce = useReducedMotion();
   const travel = useMotionValue(0);
   // The marker's own element, made once: the auto is rendered into it.
   const [host] = useState(() => document.createElement('span'));
   const [flip, setFlip] = useState(false);
   const [honk, setHonk] = useState(0);
+  const done = useRef(onDone);
+
+  useEffect(() => {
+    done.current = onDone;
+  }, [onDone]);
 
   useEffect(() => {
     if (reduce || path.length < 2) return;
@@ -88,7 +95,10 @@ export function RouteAuto({ map, path, seconds }: Readonly<RouteAutoProps>) {
       sfx.horn();
       timers.push(
         window.setTimeout(() => el?.classList.add('lw-auto-out'), 1500),
-        window.setTimeout(() => marker.remove(), 2100),
+        window.setTimeout(() => {
+          marker.remove();
+          done.current?.();
+        }, 2100),
       );
     };
     raf = requestAnimationFrame(step);

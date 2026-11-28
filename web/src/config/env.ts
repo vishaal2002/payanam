@@ -21,6 +21,18 @@ export const config = {
   metNorwayBaseUrl: base(env.VITE_MET_NORWAY_BASE_URL, 'https://api.met.no/weatherapi'),
   /** Terrarium-encoded elevation tiles (AWS Open Data Terrain Tiles by default; any z/x/y PNG source works). */
   terrainTilesUrl: env.VITE_TERRAIN_TILES_URL?.trim() || 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png',
+  /**
+   * Hillshade under the basemap: Mapterhorn (free, CORS open, 512 px Terrarium WebP to z12; India
+   * from Copernicus GLO-30). If its tiles keep failing, the map switches to `terrainTilesUrl` (256 px
+   * Terrarium PNG), then drops the relief.
+   */
+  relief: {
+    url: 'https://tiles.mapterhorn.com/{z}/{x}/{y}.webp',
+    tileSize: 512,
+    maxzoom: 12,
+    attribution:
+      '<a href="https://mapterhorn.com/attribution" target="_blank" rel="noopener">&copy; Mapterhorn</a> (Copernicus GLO-30 &copy; DLR e.V. 2010-2014 and &copy; Airbus 2014-2018, provided under COPERNICUS by the EU and ESA)',
+  },
   /** Static stops index (built weekly from OpenStreetMap); same-origin by default. */
   stopsIndexUrl: base(env.VITE_STOPS_INDEX_URL, `${import.meta.env.BASE_URL}stops`),
   /** Tried in order: public Overpass servers run at capacity at busy times, so a mirror backs up the main one. */

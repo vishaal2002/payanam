@@ -18,7 +18,12 @@ const recent: { bounds: Bounds; zoom: number; field: WindField; at: number }[] =
 const CELL = 8;
 /** Pixels per frame per km/h: a visual scale, not a physical one. */
 const SPEED_SCALE = 0.032;
-const MAX_AGE = 90;
+const MAX_AGE = 45;
+/** Particles step at 30 fps (each step twice as long as at 60, so they cover the same ground). */
+const FRAME_MS = 1000 / 30;
+const STEP = 2;
+/** With no one touching the map for this long, the particles settle into still streamlines. */
+const IDLE_MS = 20_000;
 /** Speed bands (km/h) and the palette entry each one uses. */
 const BANDS: [number, string][] = [
   [12, '--ink-3'],
@@ -40,7 +45,9 @@ function viewBounds(map: L.Map, pad: number): Bounds {
 
 /**
  * Animated particles following the wind right now, drawn on a canvas in its own Leaflet pane
- * under the routes. One small batched request per settled view; paused while the map moves.
+ * under the routes. Nothing is fetched until it's switched on; then one small batched request per
+ * settled view. It runs at 30 fps, pauses while the map moves, and stills itself after 20 s without
+ * interaction or while the page is hidden.
  */
 export function useWindLayer(map: L.Map | null, enabled: boolean, opacity: number): WindStatus {
   const [status, setStatus] = useState<WindStatus>('off');
@@ -72,6 +79,9 @@ export function useWindLayer(map: L.Map | null, enabled: boolean, opacity: numbe
     let particles: { x: number; y: number; age: number }[] = [];
     let moving = false;
     let frame = 0;
+    let lastFrame = 0;
+    let lastTouch = performance.now();
+    let paused = false;
     let ctrl: AbortController | null = null;
     let debounce = 0;
     const colors = () => {
@@ -115,7 +125,7 @@ export function useWindLayer(map: L.Map | null, enabled: boolean, opacity: numbe
         y: Math.random() * h,
         age: Math.floor(Math.random() * MAX_AGE),
       }));
-      if (reduced) drawStatic();
+      if (reduced || paused) drawStatic();
     };
 
     const velocity = (x: number, y: number) => {
@@ -154,12 +164,17 @@ export function useWindLayer(map: L.Map | null, enabled: boolean, opacity: numbe
       ctx.globalAlpha = 1;
     }
 
-    const tick = () => {
+    const tick = (now: number) => {
+      if (document.hidden || now - lastTouch > IDLE_MS) {
+        pause();
+        return;
+      }
       frame = requestAnimationFrame(tick);
-      if (moving || !grid) return;
+      if (moving || !grid || now - lastFrame < FRAME_MS - 2) return;
+      lastFrame = now;
       const { x: w, y: h } = size();
       ctx.globalCompositeOperation = 'destination-in';
-      ctx.fillStyle = 'rgba(0,0,0,0.92)';
+      ctx.fillStyle = 'rgba(0,0,0,0.85)';
       ctx.fillRect(0, 0, w, h);
       ctx.globalCompositeOperation = 'source-over';
       ctx.lineWidth = 1.25;
@@ -173,8 +188,8 @@ export function useWindLayer(map: L.Map | null, enabled: boolean, opacity: numbe
           p.age = 0;
           continue;
         }
-        const nx = p.x + v[0]!;
-        const ny = p.y + v[1]!;
+        const nx = p.x + v[0]! * STEP;
+        const ny = p.y + v[1]! * STEP;
         const path = paths[band(v[2]!)]!;
         path.moveTo(p.x, p.y);
         path.lineTo(nx, ny);
@@ -187,6 +202,23 @@ export function useWindLayer(map: L.Map | null, enabled: boolean, opacity: numbe
         ctx.stroke(path);
       });
     };
+
+    /** Still streamlines in place of moving particles, until the map is touched again. */
+    function pause() {
+      if (paused) return;
+      paused = true;
+      cancelAnimationFrame(frame);
+      frame = 0;
+      if (grid) drawStatic();
+    }
+    const wake = () => {
+      lastTouch = performance.now();
+      if (reduced || !paused || document.hidden) return;
+      paused = false;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      frame = requestAnimationFrame(tick);
+    };
+    const onVisibility = () => (document.hidden ? pause() : wake());
 
     const load = () => {
       const view = viewBounds(map, 0);
@@ -226,9 +258,11 @@ export function useWindLayer(map: L.Map | null, enabled: boolean, opacity: numbe
 
     const onMoveStart = () => {
       moving = true;
+      wake();
     };
     const onZoomStart = () => {
       moving = true;
+      wake();
       canvas.style.opacity = '0';
     };
     const onMoveEnd = () => {
@@ -244,6 +278,9 @@ export function useWindLayer(map: L.Map | null, enabled: boolean, opacity: numbe
     map.on('zoomstart', onZoomStart);
     map.on('moveend', onMoveEnd);
     map.on('resize', onMoveEnd);
+    map.on('mousemove', wake);
+    map.getContainer().addEventListener('pointerdown', wake);
+    document.addEventListener('visibilitychange', onVisibility);
     // Appearance can change from the system or from settings: re-read the palette either way.
     const offScheme = subscribeTheme(() => {
       palette = colors();
@@ -261,6 +298,9 @@ export function useWindLayer(map: L.Map | null, enabled: boolean, opacity: numbe
       map.off('zoomstart', onZoomStart);
       map.off('moveend', onMoveEnd);
       map.off('resize', onMoveEnd);
+      map.off('mousemove', wake);
+      map.getContainer().removeEventListener('pointerdown', wake);
+      document.removeEventListener('visibilitychange', onVisibility);
       offScheme();
       canvas.remove();
       canvasRef.current = null;

@@ -62,6 +62,8 @@ export default function App() {
   const [intro, setIntro] = useState(PLAY_INTRO);
   const [handoff, setHandoff] = useState(PLAY_INTRO);
   const [dockOpen, setDockOpen] = useState(false);
+  // Hovering the route puts the auto where you'd be at that km.
+  const [hoverKm, setHoverKm] = useState<number | null>(null);
 
   const plan = state.status === 'ready' ? state.plan : null;
   const trip = state.status === 'idle' ? initialTrip : state.trip;
@@ -220,6 +222,8 @@ export default function App() {
           ends={ends}
           focus={focus}
           controls={controls}
+          playhead={hoverKm !== null ? { km: hoverKm } : null}
+          onRouteHover={setHoverKm}
         />
         </Suspense>
       </motion.main>
