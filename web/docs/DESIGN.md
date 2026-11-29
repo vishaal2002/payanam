@@ -269,8 +269,9 @@ The skip link lands on a focusable target. The map's checkpoint paths are not ta
   and a `theme-color` that follows the theme.
 - Fonts preloaded. The map chunk starts after first paint. No new runtime dependency without a reason
   written in the PR.
-- `tsc -b`, `vitest run` and `oxlint` stay green. Domain additions come with tests. Truck rules and the
-  verdict strings asserted in tests stay unchanged; new copy goes in new functions.
+- `tsc -b`, `vitest run` and `oxlint` stay green. Domain additions come with tests. Truck risk bands,
+  freight rules and hours of service stay equivalent to the original (tests lock them). Copy may improve,
+  with its tests updated in the same change.
 - Zero cost:
   - Wikimedia stays within 200 requests per minute, batched, with `Api-User-Agent`.
   - No new Open-Meteo calls (and wind off by default removes 28 per home view).

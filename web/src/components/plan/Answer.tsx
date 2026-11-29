@@ -93,7 +93,8 @@ export function Answer(p: Readonly<AnswerProps>) {
   const leave = clockParts(e.departMs, now);
   const arrive = clockParts(e.arriveMs, now);
   // The board line's first two clauses are the leave and arrive times, shown big above it.
-  const clauses = verdict.boardLine.split(' · ').slice(2);
+  // An unreachable plan has no verdict to summarise: its conditions are only to the road's end.
+  const clauses = unreachable ? [] : verdict.boardLine.split(' · ').slice(2);
   const announce = useAnnouncement(plan.createdMs, unreachable ? reach!.sentence! : `${verdict.headline}. ${verdict.boardLine}.`);
 
   const event = trip && {
@@ -215,7 +216,7 @@ export function Answer(p: Readonly<AnswerProps>) {
             {p.previewing ? 'Previewing' : 'Preview the drive'}
           </button>
         )}
-        {trip && <JourneyCardButton plan={plan} evaluation={e} verdict={verdict} trip={trip} story={p.story} units={units} />}
+        {trip && !unreachable && <JourneyCardButton plan={plan} evaluation={e} verdict={verdict} trip={trip} story={p.story} units={units} />}
       </div>
 
       <ForecastProvenance plan={plan} onRefresh={p.onRefresh} />

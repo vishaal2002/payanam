@@ -645,7 +645,8 @@ export function RouteMap({
 
     // The suggested break: a pause sign where you'd pull over, labelled with when.
     if (breakAt) {
-      const p = breakAt.stop ?? breakAt.at;
+      // A break at a story place is pinned at the place itself, where the panel points.
+      const p = breakAt.place ?? breakAt.stop ?? breakAt.at;
       L.marker([p.lat, p.lng], {
         icon: L.divIcon({ className: 'lw-break', html: '<span></span>', iconSize: [26, 26], iconAnchor: [13, 13] }),
         keyboard: false,

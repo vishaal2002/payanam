@@ -14,6 +14,7 @@ import { ShortcutHelp } from './components/shell/ShortcutHelp';
 import { TripForm } from './components/trip/TripForm';
 import { Wordmark } from './components/ui/Wordmark';
 import { verdictAt } from './domain/answer';
+import { useReach } from './components/plan/useReach';
 import type { Lens } from './domain/lenses';
 import { readCrossings } from './domain/rivers';
 import { buildStrip } from './domain/strip';
@@ -193,13 +194,16 @@ export default function App() {
   const verdict = useMemo(() => (plan ? verdictFor(plan, units) : null), [plan, units]);
   // The answer for the departure on screen, for the sheet's header.
   const selected = useMemo(() => (plan && mapEvaluation ? verdictAt(plan, mapEvaluation, units) : null), [plan, mapEvaluation, units]);
+  // Does the road reach the places asked for? If not, nothing anywhere may sound like a verdict.
+  const reach = useReach(plan ? trip : null, plan?.journeys[journeyIndex] ?? null, units);
+  const unreachable = Boolean(reach?.sentence);
   // The plan's answer, heard once per plan: it sounds like its verdict.
   const announced = useRef<Plan | null>(null);
   useEffect(() => {
-    if (!plan || !verdict || announced.current === plan) return;
+    if (!plan || !verdict || !reach || announced.current === plan) return;
     announced.current = plan;
-    sfx.ready(verdict.tone);
-  }, [plan, verdict]);
+    sfx.ready(unreachable ? 'care' : verdict.tone);
+  }, [plan, verdict, reach, unreachable]);
   useEffect(() => {
     if (state.status === 'error') sfx.error();
   }, [state.status]);
@@ -341,6 +345,8 @@ export default function App() {
     setFormKey((k) => k + 1);
     start(t);
   };
+  // Stable, so a resize mid-splash doesn't restart it.
+  const endIntro = useCallback(() => setIntro(false), []);
   const replayIntro = () => {
     setIrisDone(false);
     setHandoff(true);
@@ -418,6 +424,7 @@ export default function App() {
       {plan && verdict && evaluation && (
         <Suspense fallback={<div className="shimmer h-64 rounded-[20px]" />}>
           <PlanPanels
+            reach={reach}
             plan={plan}
             verdict={verdict}
             evaluation={evaluation}
@@ -476,6 +483,12 @@ export default function App() {
           <p className="title pt-1 text-ink">
             Change <em>the trip</em>
           </p>
+        ) : unreachable && reach ? (
+          <div className="min-w-0">
+            <p className="text-[12.5px] font-semibold text-ink-2">Planned to the road’s end</p>
+            <p className="display mt-0.5 line-clamp-2 text-[21px] leading-tight text-ink">{reach.headline}</p>
+            <p className="mt-1 line-clamp-2 text-[13px] leading-snug text-ink-2">{reach.rest}</p>
+          </div>
         ) : selected && plan ? (
           <>
             <p className="text-[12.5px] font-semibold" style={{ color: TONE_INK[selected.tone] }}>
@@ -676,7 +689,7 @@ export default function App() {
 
       <ShortcutHelp open={helpOpen} onClose={closeHelp} />
 
-      <AnimatePresence onExitComplete={() => setIrisDone(true)}>{intro && <Splash key="splash" onDone={() => setIntro(false)} />}</AnimatePresence>
+      <AnimatePresence onExitComplete={() => setIrisDone(true)}>{intro && <Splash key="splash" onDone={endIntro} />}</AnimatePresence>
     </div>
   );
 }

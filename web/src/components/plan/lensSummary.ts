@@ -8,18 +8,21 @@ import { distance, temperature, type UnitSystem } from '../../lib/format';
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** The worst level a lens reaches on this departure (unknown stretches don't count). */
-export function lensWorst(e: Evaluation, lens: Lens): RiskLevel {
-  return e.readings.reduce<RiskLevel>((m, r) => {
+/** The worst level a lens reaches on this departure; null when nothing on the road was read. */
+export function lensWorst(e: Evaluation, lens: Lens): RiskLevel | null {
+  return e.readings.reduce<RiskLevel | null>((m, r) => {
     const l = lensLevel(r.assessment, lens);
-    return l !== null && l > m ? l : m;
-  }, 0);
+    return l !== null && (m === null || l > m) ? l : m;
+  }, null);
 }
 
 /** One phrase per lens, from what the traveller actually meets on this departure. */
 export function lensSummary(lens: Lens, plan: Plan, e: Evaluation, units: UnitSystem): string {
   const rs = e.readings.filter((r) => r.conditions && r.assessment);
   const total = plan.journeys[e.journeyIndex]!.distanceKm;
+  // Nothing read means nothing known: never "clear" or "daylight" by default.
+  if (!rs.length && (lens === 'sky' || lens === 'light' || lens === 'heat')) return 'No forecast';
+  const gap = e.unknownKm > 0.5 ? `, ${distance(e.unknownKm, units)} without a forecast` : '';
   switch (lens) {
     case 'all': {
       const unknown = e.unknownKm > 0.5 ? `, ${distance(e.unknownKm, units)} without a forecast` : '';
@@ -27,9 +30,9 @@ export function lensSummary(lens: Lens, plan: Plan, e: Evaluation, units: UnitSy
     }
     case 'sky': {
       const worst = rs.reduce<(typeof rs)[number] | null>((w, r) => (lensLevel(r.assessment, 'sky')! > (w ? lensLevel(w.assessment, 'sky')! : 0) ? r : w), null);
-      if (!worst) return 'Clear skies the whole way';
+      if (!worst) return gap ? `Clear skies where forecast${gap}` : 'Clear skies the whole way';
       const f = (['thunder', 'rain', 'snow', 'wind', 'visibility'] as const).find((k) => worst.assessment!.levels[k] === lensLevel(worst.assessment, 'sky'));
-      return `${f ? cap(FACTOR_LABEL[f]) : 'Weather'} from ${distance(worst.checkpoint.km, units)}`;
+      return `${f ? cap(FACTOR_LABEL[f]) : 'Weather'} from ${distance(worst.checkpoint.km, units)}${gap}`;
     }
     case 'air': {
       if (!plan.coverage.air) return 'Air-quality forecast unavailable';
@@ -45,7 +48,7 @@ export function lensSummary(lens: Lens, plan: Plan, e: Evaluation, units: UnitSy
       if (glareKm >= 0.5) parts.push(`${distance(glareKm, units)} into a low sun`);
       if (darkKm > total - 0.5) parts.push('all after dark');
       else if (darkKm >= 0.5) parts.push(`${distance(darkKm, units)} after dark`);
-      return parts.length ? cap(parts.join(', ')) : 'All in daylight';
+      return (parts.length ? cap(parts.join(', ')) : gap ? 'In daylight where forecast' : 'All in daylight') + gap;
     }
     case 'heat': {
       if (!rs.length) return 'No forecast';

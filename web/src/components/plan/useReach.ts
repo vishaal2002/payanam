@@ -43,8 +43,8 @@ export interface ReachState {
  * Does the selected road reach the places asked for? When it doesn't, say so and name where it
  * ends (a town or district looked up once, and the sentence works without it while it loads).
  */
-export function useReach(trip: TripRequest | null, journey: Journey, units: UnitSystem): ReachState | null {
-  const reach = useMemo(() => (trip ? reachOf({ from: trip.from, to: trip.to }, journey) : null), [trip, journey]);
+export function useReach(trip: TripRequest | null, journey: Journey | null, units: UnitSystem): ReachState | null {
+  const reach = useMemo(() => (trip && journey ? reachOf({ from: trip.from, to: trip.to }, journey) : null), [trip, journey]);
   const side = reach && !reach.ok ? (reach.endGapKm >= reach.startGapKm ? 'end' : 'start') : null;
   const at = side && reach ? (side === 'end' ? reach.roadEnd : reach.roadStart) : null;
   const key = at ? `${at.lat.toFixed(3)},${at.lng.toFixed(3)}` : '';

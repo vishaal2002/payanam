@@ -194,7 +194,7 @@ export function RoadStrip(p: Readonly<RoadStripProps>) {
 
   const [active, setActive] = useState<string | null>(null);
   const near = p.playheadKm === null ? null : nearestRow(layout, p.playheadKm);
-  const worst = useMemo(() => Object.fromEntries(LENSES.map((l) => [l.id, lensWorst(e, l.id)])) as Record<Lens, RiskLevel>, [e]);
+  const worst = useMemo(() => Object.fromEntries(LENSES.map((l) => [l.id, lensWorst(e, l.id)])) as Record<Lens, RiskLevel | null>, [e]);
 
   return (
     <section aria-labelledby={`${uid}-title`}>
@@ -233,9 +233,9 @@ export function RoadStrip(p: Readonly<RoadStripProps>) {
               }`}
             >
               {on && <motion.span layoutId={`${uid}-lens`} className="absolute inset-0 rounded-full bg-ink" transition={SPRING.snap} aria-hidden />}
-              <span className="relative size-2 rounded-full" style={{ background: riskVar(worst[l.id]) }} aria-hidden />
+              <span className="relative size-2 rounded-full" style={{ background: worst[l.id] === null ? 'var(--risk-x)' : riskVar(worst[l.id]!) }} aria-hidden />
               <span className="relative">{LENS_LABEL[l.id]}</span>
-              <span className="sr-only">, worst {RISK_LEVELS[worst[l.id]].toLowerCase()}</span>
+              <span className="sr-only">, {worst[l.id] === null ? 'no forecast' : `worst ${RISK_LEVELS[worst[l.id]!].toLowerCase()}`}</span>
             </button>
           );
         })}
@@ -640,7 +640,7 @@ function PhotoCredit({ photo, units }: Readonly<{ photo: PlacePhoto; units: Unit
       href={photo.credit.sourceUrl}
       target="_blank"
       rel="noreferrer"
-      className="absolute left-1 top-[calc(100%-2px)] z-[2] max-w-[calc(100%-8px)] translate-y-1 truncate rounded-full bg-black/70 px-2.5 py-1 text-[13px] leading-[18px] text-white opacity-0 backdrop-blur-sm transition-[opacity,transform] duration-200 group-focus-within:translate-y-0 group-focus-within:opacity-100 group-hover:translate-y-0 group-hover:opacity-100"
+      className="absolute left-1 top-[calc(100%-2px)] z-[2] max-w-[calc(100%-8px)] translate-y-1 truncate rounded-full bg-black/70 px-2.5 py-1 text-[13px] leading-[18px] pointer-events-none text-white opacity-0 backdrop-blur-sm group-focus-within:pointer-events-auto group-hover:pointer-events-auto transition-[opacity,transform] duration-200 group-focus-within:translate-y-0 group-focus-within:opacity-100 group-hover:translate-y-0 group-hover:opacity-100"
     >
       {near}Photo: {photo.credit.artist} · {photo.credit.license}
     </a>

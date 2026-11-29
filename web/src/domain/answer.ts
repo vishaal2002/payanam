@@ -109,8 +109,11 @@ export function boardLine(plan: Plan, e: Evaluation, units: UnitSystem): string 
     else if (fromStart) parts.push(`${run.factor} until ${roadMark(run.toKm, units)}`);
     else if (toEnd) parts.push(`${run.factor} from ${roadMark(run.fromKm, units)}`);
     else parts.push(`${run.factor} from ${roadMark(run.fromKm, units)} to ${Math.round(units === 'imperial' ? run.toKm * KM_MI : run.toKm)}`);
-  } else if (e.worst === 0 && e.unknownKm < total) {
+  } else if (e.worst === 0 && e.unknownKm <= 0.5) {
     parts.push('low the whole way');
+  } else if (e.worst === 0 && e.unknownKm < total) {
+    // Calm where it was read; the rest has no forecast, and must not read as calm.
+    parts.push(`low where forecast, ${distance(e.unknownKm, units)} unknown`);
   }
   return parts.join(' · ');
 }

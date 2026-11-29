@@ -29,7 +29,7 @@ import { SeasonPlanner } from '../trip/SeasonPlanner';
 import { Answer } from './Answer';
 import { publishTraits, readSince } from './roadMemory';
 import { RoadStrip } from './RoadStrip';
-import { useReach } from './useReach';
+import type { ReachState } from './useReach';
 
 export interface PlanPanelsProps {
   plan: Plan;
@@ -53,6 +53,8 @@ export interface PlanPanelsProps {
   rivers: RiversState;
   trip: TripRequest | null;
   units: UnitSystem;
+  /** Whether the road reaches the places asked for (worked out once, in App). */
+  reach: ReachState | null;
   /** The time-distance chart, shown inline on phones (it docks beside the map on desktop). */
   inlineChart: ReactNode | null;
   /** Desktop: the departure scrubber lives in the map's dock, so the panel skips it. */
@@ -90,7 +92,7 @@ export default function PlanPanels(p: Readonly<PlanPanelsProps>) {
   const { plan, evaluation, units, trip, journeyIndex } = p;
   const journey = plan.journeys[journeyIndex]!;
   const verdict = useMemo(() => verdictAt(plan, evaluation, units), [plan, evaluation, units]);
-  const reach = useReach(trip, journey, units);
+  const reach = p.reach;
   const storyReady = p.story.status === 'ready' ? p.story : null;
   const places = useMemo(() => storyReady?.places ?? [], [storyReady]);
   const borders = useMemo(() => storyReady?.borders ?? [], [storyReady]);
